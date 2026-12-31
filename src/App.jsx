@@ -877,7 +877,7 @@ function ResultForm({ match, games, players, onSubmit, onDelete, onClose }) {
       )}
       <FormError>{error}</FormError>
       {confirmingDelete ? (
-        <div className="btn-row">
+        <div className="btn-row" ref={el => el?.scrollIntoView({ block: 'nearest' })}>
           <span className="btn-row-note">Delete this result for good?</span>
           <Button variant="secondary" onClick={() => setConfirmingDelete(false)} disabled={busy}>Keep It</Button>
           <Button variant="destructive" onClick={() => run(() => onDelete(match.id))} disabled={busy}>{busy ? 'Deleting…' : 'Delete'}</Button>

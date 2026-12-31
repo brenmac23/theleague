@@ -223,7 +223,7 @@ main { max-width: 1080px; margin: 0 auto; padding: 12px 20px 64px; }
 .btn-round { width: 44px; padding: 0; }
 .btn-icon { width: 32px; height: 32px; border-radius: 50%; background: var(--fill); color: var(--text-secondary); display: grid; place-items: center; position: relative; flex-shrink: 0; }
 .btn-icon::after { content: ''; position: absolute; inset: -6px; }
-.btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: flex-end; }
+.btn-row { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; justify-content: flex-end; scroll-margin-bottom: 24px; }
 .btn-row-note { margin-right: auto; }
 .form-hint { margin-bottom: -12px; text-align: right; }
 
