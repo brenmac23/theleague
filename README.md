@@ -31,7 +31,7 @@ Each match is worth points, and your rating is the share of the available points
 
 **Match points** = base × duration × complexity × game type × recency
 
-**Raw score** = (your points ÷ the points first place would have earned in the same matches) × 100 + √(games played)
+**Raw score** = (your points ÷ the points first place would have earned in the same matches) × 100 + √(games played) × 0.5
 
 **Rating** = raw score ÷ league average × 100, so 100 is always an average player.
 

@@ -14,7 +14,7 @@ export const SCORING_CONFIG = {
   RECENCY_FULL_DAYS: 365,        // Full value for the first year...
   RECENCY_FLOOR_DAYS: 365 * 4,   // ...falling to the floor at four years
   RECENCY_FLOOR: 0.25,
-  PARTICIPATION_MULTIPLIER: 1,   // sqrt(games) x this value
+  PARTICIPATION_MULTIPLIER: 0.5, // sqrt(games) x this value
   CHAMPION_MIN_GAMES: 5          // Games needed in a year to be its champion
 };
 

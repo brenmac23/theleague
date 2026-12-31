@@ -106,7 +106,7 @@ test('game impact is the rating change from leaving out a player\'s results at t
 
   // By hand for 'bad': everyone else, and the size of the match, stay as they were.
   const share = placement => ((3 - placement + 1) / 3) ** 1.25;
-  const raw = placements => placements.reduce((sum, p) => sum + share(p), 0) / placements.length * 100 + Math.sqrt(placements.length);
+  const raw = placements => placements.reduce((sum, p) => sum + share(p), 0) / placements.length * 100 + Math.sqrt(placements.length) * 0.5;
   const [b, t] = [raw([2, 3, 1, 1, 1]), raw([3, 2, 2, 2, 3])];
   const rating = mine => mine / ((mine + b + t) / 3) * 100;
   assert.ok(Math.abs(impacts[1].impact - (rating(raw([1, 1, 3, 3, 2])) - rating(raw([1, 1, 2])))) < 1e-9);
