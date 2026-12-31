@@ -358,7 +358,6 @@ select.input option { background-color: var(--card); color: var(--text); }
 .recap-label { font-size: 15px; font-weight: 600; color: var(--gold); }
 .recap-note { padding: 8px var(--gutter) 0; }
 .stats-4 { grid-template-columns: repeat(4, 1fr); }
-.specialist { color: var(--text); font-weight: 600; }
 
 /* ---------- Tables ---------- */
 
