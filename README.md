@@ -118,6 +118,7 @@ board-game-leaderboard/
 ├── src/
 │   ├── App.jsx           # Main React application
 │   ├── main.jsx          # React entry point
+│   ├── styles.css        # Colours, type and layout
 │   └── lib/
 │       ├── scoring.js    # Scoring algorithm
 │       └── supabase.js   # Database client & helpers
@@ -161,15 +162,12 @@ await supabase.from('badges').insert({
 
 ### Changing the Color Scheme
 
-Edit the `COLORS` object in `src/App.jsx`:
+Colours are CSS variables at the top of `src/styles.css`, with a light and a dark value for each:
 
-```javascript
-const COLORS = {
-  gold: '#D4AF37',
-  accent: '#6366F1',  // Change this for a different primary color
-  bg: '#0F0F0F',
-  // ... etc
-};
+```css
+--accent: #0066CC;       /* links and selected tabs */
+--accent-fill: #0066CC;  /* filled buttons */
+--bg: #F2F2F7;           /* page background */
 ```
 
 ## 🔧 API Reference

@@ -206,7 +206,7 @@ function Leaderboard({ players, matches, onPlayerClick }) {
   }, [players, matches]);
   
   return (
-    <Section title="Current Standings" note="100 is the league average.">
+    <Section title="Overall Rankings" note="All games from all years, with recent games counting more. 100 is the league average.">
       <Card>
         {rankings.map((player, idx) => (
           <Row key={player.id} onClick={() => onPlayerClick && onPlayerClick(player)} style={{ '--inset': '114px' }}>
@@ -386,8 +386,8 @@ function PlayerProfile({ player, matches, games, onClose }) {
     let wins = 0, totalPlacement = 0;
     const gamePerformance = {};
     
-    // Sort matches by date for streak calculation
-    const sortedMatches = [...playerMatches].sort((a, b) => new Date(a.date_played) - new Date(b.date_played));
+    // Sort oldest first for streak calculation; match_number orders games played on the same day
+    const sortedMatches = [...playerMatches].sort((a, b) => new Date(a.date_played) - new Date(b.date_played) || a.match_number - b.match_number);
     
     // Calculate streaks
     let currentStreak = 0;
@@ -1131,7 +1131,8 @@ export default function App() {
               players (*)
             )
           `)
-          .order('date_played', { ascending: false });
+          .order('date_played', { ascending: false })
+          .order('match_number', { ascending: false });
         if (matchesError) throw matchesError;
         
         setPlayers(playersData || []);
@@ -1186,7 +1187,8 @@ export default function App() {
             players (*)
           )
         `)
-        .order('date_played', { ascending: false });
+        .order('date_played', { ascending: false })
+        .order('match_number', { ascending: false });
       
       setMatches(updatedMatches || []);
       setShowAddResult(false);
