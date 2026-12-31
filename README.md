@@ -16,19 +16,23 @@ A beautiful, feature-rich leaderboard for tracking your board game group's perfo
 
 ## 📊 Scoring System
 
-The scoring system is designed to be fair and engaging:
+Each match is worth points, and your rating is the share of the available points you won.
 
-| Factor | Description |
-|--------|-------------|
-| **Base Points** | Non-linear distribution: 1st=100, 2nd=70, 3rd=50, 4th=35, 5th=24, etc. |
-| **Player Count** | 5 players = 1.0×, scales from 0.6× (2 players) to 1.2× (8 players) |
-| **Duration** | Games over 60 min get bonus; shorter games are slightly reduced |
-| **Complexity** | Higher BGG weight = slightly more points (light touch) |
-| **Game Type** | Competitive=1.0×, Team=0.75×, Co-op=0.25× |
-| **Recency** | Full value for 1 year, then linear decay to 0.25× at 4 years |
-| **Participation** | Small bonus (+0.5 per game) to reward playing more |
+| Factor | How it works |
+|--------|--------------|
+| **Base points** | `((players - placement + 1) / players)^1.25 × (players / 4) × 100` |
+| **Duration** | `minutes / 45`, so a 90-minute game counts double a 45-minute one |
+| **Complexity** | `0.9 + BGG weight × 0.05`, kept between 0.9× and 1.15× |
+| **Game type** | Competitive 1.0×, team 0.75×, co-op 0.25× |
+| **Recency** | Full value for 1 year, then a steady fall to 0.25× at 4 years |
 
-**Final Score** = Average Points Per Game + Participation Bonus
+**Match points** = base × duration × complexity × game type × recency
+
+**Raw score** = (your points ÷ the points first place would have earned in the same matches) × 100 + √(games played)
+
+**Rating** = raw score ÷ league average × 100, so 100 is always an average player.
+
+Ratings are rounded for display, but players are ranked on the unrounded score. Annual champions use the same formula without recency, and need at least 5 games that year. The Audit page in the app shows the working for the current ratings.
 
 ## 🚀 Quick Start
 
@@ -49,8 +53,9 @@ npm install
 ### 2. Set Up Supabase
 
 1. Create a new Supabase project at [supabase.com](https://supabase.com)
-2. Go to the SQL Editor and run the contents of `supabase/schema.sql`
-3. (Optional) Create storage buckets for avatars:
+2. Go to the SQL Editor and run the contents of `supabase/schema.sql`, then each file in `supabase/migrations` in order
+3. Add yourself as a scorekeeper (see [Who can change data](#-who-can-change-data))
+4. (Optional) Create storage buckets for avatars:
    - Go to Storage → Create bucket → Name: `avatars` → Public bucket
    - Go to Storage → Create bucket → Name: `game-images` → Public bucket
 
@@ -111,6 +116,22 @@ netlify deploy --prod
 6. Publish directory: `dist`
 7. Add environment variables in Site settings → Environment variables
 
+## 🔒 Who Can Change Data
+
+Anyone can view the league. Only scorekeepers can add games, or add, edit and delete results. The database enforces this, not just the site.
+
+To add a scorekeeper:
+
+1. In Supabase, go to Authentication → Users → Add user → Create new user. Enter an email and password, and tick **Auto Confirm User**.
+2. In the SQL Editor, run this with their email:
+
+```sql
+INSERT INTO scorekeepers (user_id)
+SELECT id FROM auth.users WHERE email = 'name@example.com';
+```
+
+They can then use **Sign in** on the site. You can give each person their own login or share one. To remove someone, delete their row from `scorekeepers`.
+
 ## 📁 Project Structure
 
 ```
@@ -119,10 +140,12 @@ board-game-leaderboard/
 │   ├── App.jsx           # Main React application
 │   ├── main.jsx          # React entry point
 │   └── lib/
-│       ├── scoring.js    # Scoring algorithm
+│       ├── scoring.js       # Scoring algorithm (all of it)
+│       ├── scoring.test.js  # Tests: npm test
 │       └── supabase.js   # Database client & helpers
 ├── supabase/
-│   └── schema.sql        # Database schema
+│   ├── schema.sql        # Database tables
+│   └── migrations/       # Changes to run after schema.sql, in order
 ├── scripts/
 │   └── import-data.mjs   # Data import script
 ├── index.html            # HTML entry point
@@ -135,16 +158,7 @@ board-game-leaderboard/
 
 ### Adjusting the Scoring System
 
-Edit `src/lib/scoring.js` to modify:
-
-```javascript
-const SCORING_CONFIG = {
-  BASE_POINTS: [100, 70, 50, 35, 24, 16, 10, 6],  // Points by placement
-  PLAYER_COUNT_MULTIPLIERS: { 2: 0.6, 3: 0.75, ... },
-  PARTICIPATION_BONUS_PER_GAME: 0.5,
-  // ... etc
-};
-```
+Edit `SCORING_CONFIG` at the top of `src/lib/scoring.js`, then run `npm test`. Every screen picks up the change.
 
 ### Adding New Badge Types
 
@@ -182,27 +196,17 @@ const COLORS = {
 | `games` | Board game definitions (name, duration, complexity, is_coop, is_team) |
 | `matches` | Individual game sessions (game_id, date_played) |
 | `match_results` | Player placements per match (match_id, player_id, placement) |
-| `badges` | Player achievements |
+| `badges` | Player achievements (not shown in the app yet) |
+| `scorekeepers` | Users who may change data |
 
 ### Key Functions
 
 ```javascript
-import { calculateMatchPoints, calculatePlayerScore, generateMatchSummary } from './lib/scoring';
+import { calculateRankings, calculateYear, scoreMatch } from './lib/scoring';
 
-// Calculate points for a single result
-const points = calculateMatchPoints({
-  placement: 1,
-  playerCount: 4,
-  durationMinutes: 90,
-  complexity: 2.5,
-  isCoop: false,
-  isTeam: false,
-  datePlayed: '2024-01-15'
-});
-
-// Generate readable summary
-const summary = generateMatchSummary(matchData);
-// → "Bren wins Wingspan against Aaron, Laura, and Tessa."
+calculateRankings(players, matches);    // Overall standings, best first
+calculateYear(players, matches, 2026);  // { champion, runnerUp, rankings, ... }
+scoreMatch(match);                      // Each player's points for one match
 ```
 
 ## 🐛 Troubleshooting
