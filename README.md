@@ -111,6 +111,12 @@ netlify deploy --prod
 6. Publish directory: `dist`
 7. Add environment variables in Site settings → Environment variables
 
+### 7. Keeping the Free Supabase Project Active
+
+Supabase pauses free projects after about a week without enough database activity. `netlify/functions/keep-supabase-active.mjs` prevents this by reading one row every 3 hours. It deploys with the site and uses the same two environment variables.
+
+To check it, open **Functions** in the Netlify dashboard, select `keep-supabase-active`, and click **Run now**. The log should say `Supabase read succeeded`. Supabase doesn't guarantee that a free project will never be paused; only its paid plans do.
+
 ## 📁 Project Structure
 
 ```
@@ -121,6 +127,9 @@ board-game-leaderboard/
 │   └── lib/
 │       ├── scoring.js    # Scoring algorithm
 │       └── supabase.js   # Database client & helpers
+├── netlify/
+│   └── functions/
+│       └── keep-supabase-active.mjs  # Scheduled database read
 ├── supabase/
 │   └── schema.sql        # Database schema
 ├── scripts/
