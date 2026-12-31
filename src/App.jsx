@@ -131,7 +131,10 @@ function Leaderboard({ players, matches, onPlayerClick }) {
         <div style={{ width: 40, height: 40, borderRadius: 10, backgroundColor: '#FEF3C7', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>
           <Trophy size={22} color={COLORS.gold} />
         </div>
-        <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: COLORS.text }}>Current Standings</h2>
+        <div>
+          <h2 style={{ margin: 0, fontSize: 20, fontWeight: 700, color: COLORS.text }}>Overall Rankings</h2>
+          <p style={{ margin: '2px 0 0', fontSize: 13, color: COLORS.textMuted }}>All games from all years, with recent games counting more</p>
+        </div>
       </div>
       <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
         {rankings.map((player, idx) => (
@@ -246,8 +249,8 @@ function PlayerProfile({ player, matches, games, onClose }) {
     let wins = 0, totalPlacement = 0;
     const gamePerformance = {};
     
-    // Sort matches by date for streak calculation
-    const sortedMatches = [...playerMatches].sort((a, b) => new Date(a.date_played) - new Date(b.date_played));
+    // Sort oldest first for streak calculation; match_number orders games played on the same day
+    const sortedMatches = [...playerMatches].sort((a, b) => new Date(a.date_played) - new Date(b.date_played) || a.match_number - b.match_number);
     
     // Calculate streaks
     let currentStreak = 0;

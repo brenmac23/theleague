@@ -18,12 +18,13 @@ export async function fetchGames() {
   return unwrap(await supabase.from('games').select('*').order('name'));
 }
 
-/** All matches, newest first, with their game and each player's result. */
+/** All matches, newest first (match_number orders games on the same day), with their game and each player's result. */
 export async function fetchMatches() {
   return unwrap(await supabase
     .from('matches')
     .select('*, games (*), match_results (*, players (*))')
-    .order('date_played', { ascending: false }));
+    .order('date_played', { ascending: false })
+    .order('match_number', { ascending: false }));
 }
 
 export async function createGame(game) {
