@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getFeaturedYear, getHeadToHead, getRivalries, getYearRecap, getYears } from './insights.js';
+import { getGameImpacts, getFeaturedYear, getHeadToHead, getRivalries, getYearRecap, getYears } from './insights.js';
 
 const players = [{ id: 'a', name: 'Aaron' }, { id: 'b', name: 'Bren' }, { id: 't', name: 'Tessa' }];
 const newGame = (id, extra = {}) => ({ id, name: id, duration_minutes: 45, complexity: '2.00', is_coop: false, is_team: false, ...extra });
@@ -86,4 +86,33 @@ test('a new year is featured once it has ten matches', () => {
   assert.equal(getFeaturedYear(matches), 2025);
   assert.equal(getFeaturedYear([match({ a: 1, b: 2 }, { date: '2026-01-03' }), ...matches]), 2026);
   assert.equal(getFeaturedYear([]), null);
+});
+
+test('game impact is the rating change from leaving out a player\'s results at that game', () => {
+  const make = (game_id, placements) => ({
+    game_id, date_played: '2026-01-01', match_number: 1,
+    games: { id: game_id, name: game_id, duration_minutes: 45, complexity: 2, is_coop: false, is_team: false },
+    match_results: Object.entries(placements).map(([player_id, placement]) => ({ player_id, placement }))
+  });
+  const group = [{ id: 'a', name: 'Aaron' }, { id: 'b', name: 'Bren' }, { id: 't', name: 'Tessa' }];
+  const played = [
+    make('good', { a: 1, b: 2, t: 3 }), make('good', { a: 1, b: 3, t: 2 }),
+    make('bad', { a: 3, b: 1, t: 2 }), make('other', { a: 2, b: 1, t: 3 })
+  ];
+  const now = new Date('2026-02-01');
+  const impacts = getGameImpacts('a', group, played, now);
+  assert.deepEqual(impacts.map(g => [g.game.id, g.plays, g.wins]), [['good', 2, 2], ['other', 1, 0], ['bad', 1, 0]]);
+  assert.ok(impacts[0].impact > 0 && impacts[2].impact < 0);
+
+  // By hand for 'bad': everyone else, and the size of the match, stay as they were.
+  const share = placement => ((3 - placement + 1) / 3) ** 1.25;
+  const raw = placements => placements.reduce((sum, p) => sum + share(p), 0) / placements.length * 100 + Math.sqrt(placements.length);
+  const [b, t] = [raw([2, 3, 1, 1]), raw([3, 2, 2, 3])];
+  const rating = mine => mine / ((mine + b + t) / 3) * 100;
+  assert.ok(Math.abs(impacts[2].impact - (rating(raw([1, 1, 3, 2])) - rating(raw([1, 1, 2])))) < 1e-9);
+});
+
+test('a player\'s only game has no impact to measure', () => {
+  const only = { game_id: 'g', date_played: '2026-01-01', match_number: 1, games: { id: 'g', duration_minutes: 45, complexity: 2 }, match_results: [{ player_id: 'a', placement: 1 }, { player_id: 'b', placement: 2 }] };
+  assert.deepEqual(getGameImpacts('a', [{ id: 'a' }, { id: 'b' }], [only]), []);
 });

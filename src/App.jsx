@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Trophy, Users, Gamepad2, Plus, ChevronLeft, ChevronRight, History, CalendarDays, X, Search, Loader2, Calculator, AlertTriangle, Pencil, Trash2, LogOut } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { SCORING_CONFIG, calculateRankings, calculateYear, getGameMultipliers, getRecencyMultiplier, getBasePoints, getYear } from './lib/scoring';
-import { getRivalries, getYears, getFeaturedYear, getYearRecap } from './lib/insights';
+import { INSIGHT_CONFIG, getRivalries, getGameImpacts, getYears, getFeaturedYear, getYearRecap } from './lib/insights';
 import { supabase, fetchPlayers, fetchGames, fetchMatches, createGame, saveMatch, deleteMatch, signIn, signOut, isScorekeeper } from './lib/supabase';
 
 function generateMatchSummary(match) {
@@ -295,6 +295,48 @@ function Rivalries({ player, players, matches }) {
   );
 }
 
+function ImpactList({ title, note, impacts, color }) {
+  if (impacts.length === 0) return null;
+  
+  return (
+    <Section small title={title} note={note}>
+      <Card>
+        {impacts.map(({ game, plays, wins, impact }) => (
+          <Row key={game.id}>
+            <div className="row-main">
+              <div className="row-title">{game.name}</div>
+              <div className="row-sub">Won {wins} of {plays}</div>
+            </div>
+            <span className="num" style={{ color, fontWeight: 600 }}>{impact > 0 ? '+' : '−'}{Math.abs(impact).toFixed(1)}</span>
+          </Row>
+        ))}
+      </Card>
+    </Section>
+  );
+}
+
+function GameImpacts({ player, players, matches }) {
+  const { IMPACT_GAMES_SHOWN: shown, IMPACT_MIN: min } = INSIGHT_CONFIG;
+  const impacts = useMemo(() => getGameImpacts(player.id, players, matches), [player.id, players, matches]);
+  
+  return (
+    <>
+      <ImpactList
+        title="Best Games"
+        note={`Rating points ${player.name} would lose without their results at each game.`}
+        impacts={impacts.filter(g => g.impact >= min).slice(0, shown)}
+        color={COLORS.success}
+      />
+      <ImpactList
+        title="Needs Practice"
+        note={`Rating points ${player.name} would gain without their results at each game.`}
+        impacts={impacts.filter(g => g.impact <= -min).slice(-shown).reverse()}
+        color={COLORS.warning}
+      />
+    </>
+  );
+}
+
 function PlayerProfile({ player, players, matches }) {
   const playerMatches = matches.filter(m => m.match_results.some(r => r.player_id === player.id));
   
@@ -354,9 +396,7 @@ function PlayerProfile({ player, players, matches }) {
       avgPlacement: playerMatches.length > 0 ? totalPlacement / playerMatches.length : 0,
       currentStreak,
       bestStreak,
-      gameStats,
-      bestGames: [...gameStats].filter(g => g.games >= 2).sort((a, b) => b.winRate - a.winRate).slice(0, 3),
-      worstGames: [...gameStats].filter(g => g.games >= 2).sort((a, b) => a.winRate - b.winRate).slice(0, 3)
+      gameStats
     };
   }, [playerMatches, player.id]);
   
@@ -385,37 +425,7 @@ function PlayerProfile({ player, players, matches }) {
       
       <Rivalries player={player} players={players} matches={matches} />
       
-      {stats.bestGames.length > 0 && (
-        <Section small title="Best Games">
-          <Card>
-            {stats.bestGames.map(game => (
-              <Row key={game.name}>
-                <div className="row-main">
-                  <div className="row-title">{game.name}</div>
-                  <div className="row-sub">{game.games} played</div>
-                </div>
-                <span className="num" style={{ color: COLORS.success, fontWeight: 600 }}>{game.winRate.toFixed(0)}% wins</span>
-              </Row>
-            ))}
-          </Card>
-        </Section>
-      )}
-      
-      {stats.worstGames.length > 0 && stats.worstGames[0].winRate < 50 && (
-        <Section small title="Needs Practice">
-          <Card>
-            {stats.worstGames.filter(g => g.winRate < 50).map(game => (
-              <Row key={game.name}>
-                <div className="row-main">
-                  <div className="row-title">{game.name}</div>
-                  <div className="row-sub">{game.games} played</div>
-                </div>
-                <span className="num" style={{ color: COLORS.warning, fontWeight: 600 }}>{game.winRate.toFixed(0)}% wins</span>
-              </Row>
-            ))}
-          </Card>
-        </Section>
-      )}
+      <GameImpacts player={player} players={players} matches={matches} />
       
       <Section small title="Game Records">
         <Card className="table-wrap">

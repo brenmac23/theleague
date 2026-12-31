@@ -72,15 +72,17 @@ export function scoreMatch(match, { includeRecency = true, referenceDate = new D
  * Rank players over a set of matches, best first. A scaledScore of 100 is the
  * league average. Scores are rounded for display only: the order comes from the
  * unrounded score, so two players both showing 104 are still ranked correctly.
+ * Pass isCounted(match, playerId) to leave some results out of a player's own score
+ * without changing what anyone else earned in those matches.
  */
-export function calculateRankings(players, matches, options = {}) {
+export function calculateRankings(players, matches, { isCounted = () => true, ...options } = {}) {
   const totals = new Map(players.map(p => [p.id, { totalPoints: 0, totalPotential: 0, gamesPlayed: 0 }]));
 
   matches.forEach(match => {
     const scored = scoreMatch(match, options);
     scored.results.forEach(({ playerId, points }) => {
       const total = totals.get(playerId);
-      if (!total) return;
+      if (!total || !isCounted(match, playerId)) return;
       total.totalPoints += points;
       total.totalPotential += scored.potentialPoints;
       total.gamesPlayed++;
