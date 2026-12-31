@@ -1,14 +1,17 @@
-// Rivalries and the yearly recap. Ratings come from scoring.js;
-// everything here only counts who finished ahead of whom.
+// Rivalries, game impact and the yearly recap. Ratings come from scoring.js;
+// everything here either counts who finished ahead of whom or compares those ratings.
 //
 // Co-op games are left out of all the winning and losing, because everyone shares
 // the same result. They still count as games played.
 
-import { SCORING_CONFIG, calculateYear, getYear } from './scoring.js';
+import { SCORING_CONFIG, calculateRankings, calculateYear, getYear } from './scoring.js';
 
 export const INSIGHT_CONFIG = {
   RIVAL_MIN_MEETINGS: 10,        // Decided meetings before a rivalry earns a label
   RIVAL_EVEN_MARGIN: 0.05,       // Within 5 points of 50% is an even rivalry
+  IMPACT_MIN_PLAYS: 2,           // Plays needed before a game is listed
+  IMPACT_GAMES_SHOWN: 3,         // Games listed as helping, and as hurting, a rating
+  IMPACT_MIN: 0.05,              // Smaller rating changes would show as 0.0
   RECAP_FEATURE_MIN_MATCHES: 10  // Matches before a year is featured on Home
 };
 
@@ -81,6 +84,39 @@ function getBestStreaks(players, matches) {
     return { player, length };
   });
   return allBest(streaks.filter(s => s.length >= 2), s => s.length);
+}
+
+/**
+ * How much each game moves a player's rating: their rating now, minus what it would
+ * be if their results at that game had never counted. Positive means the game lifts
+ * them. Biggest lift first. Everyone else keeps their own results. Games played
+ * fewer than IMPACT_MIN_PLAYS times aren't listed, but still count in the rating.
+ *
+ * Co-op games are included, because they count towards the rating. A player's only
+ * game is left out, because without it they would have no rating to compare.
+ */
+export function getGameImpacts(playerId, players, matches, referenceDate = new Date()) {
+  const ratingOf = isCounted => {
+    const me = calculateRankings(players, matches, { referenceDate, isCounted }).find(p => p.id === playerId);
+    return me ? (me.rawScore / me.leagueAverage) * 100 : null;
+  };
+  const rating = ratingOf(() => true);
+
+  const byGame = new Map();
+  matches.forEach(match => {
+    const result = resultOf(match, playerId);
+    if (!result) return;
+    if (!byGame.has(match.game_id)) byGame.set(match.game_id, { game: match.games, plays: 0, wins: 0 });
+    const record = byGame.get(match.game_id);
+    record.plays++;
+    if (result.placement === 1) record.wins++;
+  });
+
+  return [...byGame].flatMap(([gameId, record]) => {
+    if (record.plays < INSIGHT_CONFIG.IMPACT_MIN_PLAYS) return [];
+    const without = ratingOf((match, id) => id !== playerId || match.game_id !== gameId);
+    return without === null ? [] : [{ ...record, impact: rating - without }];
+  }).sort((a, b) => b.impact - a.impact);
 }
 
 /** Years with at least one match, newest first. */
