@@ -1,7 +1,8 @@
 import React, { useState, useMemo, useEffect, useRef } from 'react';
-import { Trophy, Users, Gamepad2, Plus, ChevronRight, History, X, Search, Loader2, Calculator, AlertTriangle, Pencil, Trash2, LogOut } from 'lucide-react';
+import { Trophy, Users, Gamepad2, Plus, ChevronLeft, ChevronRight, History, CalendarDays, X, Search, Loader2, Calculator, AlertTriangle, Pencil, Trash2, LogOut } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { SCORING_CONFIG, calculateRankings, calculateYear, getGameMultipliers, getRecencyMultiplier, getBasePoints, getYear } from './lib/scoring';
+import { INSIGHT_CONFIG, getRivalries, getSpecialists, getYears, getFeaturedYear, getYearRecap } from './lib/insights';
 import { supabase, fetchPlayers, fetchGames, fetchMatches, createGame, saveMatch, deleteMatch, signIn, signOut, isScorekeeper } from './lib/supabase';
 
 function generateMatchSummary(match) {
@@ -25,6 +26,14 @@ function generateMatchSummary(match) {
   if (otherNames.length === 1) return `${winnerList} defeats ${otherNames[0]} in ${games.name}.`;
   const otherList = otherNames.length > 2 ? `${otherNames.slice(0, -1).join(', ')}, and ${otherNames.slice(-1)}` : otherNames.join(' and ');
   return `${winnerList} wins ${games.name} against ${otherList}.`;
+}
+
+function plural(count, one, many = `${one}s`) {
+  return `${count} ${count === 1 ? one : many}`;
+}
+
+function joinNames(names) {
+  return names.length > 1 ? `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}` : names[0];
 }
 
 // Colour tokens. The values live in styles.css.
@@ -258,7 +267,62 @@ function RatingHistoryChart({ players, matches }) {
   );
 }
 
-function PlayerProfile({ player, matches, games, onClose }) {
+const RIVALRY_TAGS = {
+  even: { text: 'Evenly matched', color: 'orange' },
+  nemesis: { text: 'Nemesis', color: 'red' },
+  favourite: { text: 'Favourite opponent', color: 'green' }
+};
+
+function Rivalries({ player, players, matches }) {
+  const rivalries = useMemo(() => getRivalries(player.id, players, matches), [player.id, players, matches]);
+  if (rivalries.length === 0) return null;
+  
+  return (
+    <Section small title="Rivalries" note={`How often ${player.name} finished ahead of each player, then behind. Co-op games don't count.`}>
+      <Card>
+        {rivalries.map(({ opponent, ahead, behind, tied, share, label }) => (
+          <Row key={opponent.id} style={{ '--inset': '68px' }}>
+            <Avatar name={opponent.name} url={opponent.avatar_url} size={40} />
+            <div className="row-main">
+              <div className="row-title">{opponent.name}{label && <> <span className={`tag tag-${RIVALRY_TAGS[label].color}`}>{RIVALRY_TAGS[label].text}</span></>}</div>
+              <div className="row-sub">{[share !== null && `Ahead ${Math.round(share * 100)}%`, tied > 0 && plural(tied, 'tie')].filter(Boolean).join(' · ')}</div>
+            </div>
+            <div className="row-value" aria-label={`Ahead ${ahead}, behind ${behind}`}>{ahead}–{behind}</div>
+          </Row>
+        ))}
+      </Card>
+    </Section>
+  );
+}
+
+function PlayerSpecialties({ player, players, matches }) {
+  const specialties = useMemo(
+    () => getSpecialists(players, matches).flatMap(({ game, holders }) => {
+      const mine = holders.find(h => h.player.id === player.id);
+      return mine ? [{ game, ...mine, sharedWith: holders.filter(h => h !== mine).map(h => h.player.name) }] : [];
+    }),
+    [player.id, players, matches]
+  );
+  if (specialties.length === 0) return null;
+  
+  return (
+    <Section small title="Specialist In" note={`Games where ${player.name} has the league's best win rate, with at least ${INSIGHT_CONFIG.SPECIALIST_MIN_PLAYS} plays.`}>
+      <Card>
+        {specialties.map(({ game, plays, wins, sharedWith }) => (
+          <Row key={game.id}>
+            <div className="row-main">
+              <div className="row-title">{game.name}</div>
+              {sharedWith.length > 0 && <div className="row-sub">Shared with {joinNames(sharedWith)}</div>}
+            </div>
+            <span className="num" style={{ fontWeight: 600 }}>Won {wins} of {plays}</span>
+          </Row>
+        ))}
+      </Card>
+    </Section>
+  );
+}
+
+function PlayerProfile({ player, players, matches }) {
   const playerMatches = matches.filter(m => m.match_results.some(r => r.player_id === player.id));
   
   const stats = useMemo(() => {
@@ -346,6 +410,9 @@ function PlayerProfile({ player, matches, games, onClose }) {
         </div>
       </Card>
       
+      <Rivalries player={player} players={players} matches={matches} />
+      <PlayerSpecialties player={player} players={players} matches={matches} />
+      
       {stats.bestGames.length > 0 && (
         <Section small title="Best Games">
           <Card>
@@ -426,8 +493,8 @@ function AnnualChampions({ players, matches, onYearClick }) {
   return (
     <Section title="Annual Champions">
       <Card>
-        {validChampions.map(({ year, champion, runnerUp, rankings, matchCount }) => (
-          <Row key={year} onClick={() => onYearClick && onYearClick({ year, rankings, matchCount })} style={{ '--inset': '132px' }}>
+        {validChampions.map(({ year, champion, runnerUp }) => (
+          <Row key={year} onClick={() => onYearClick(year)} style={{ '--inset': '132px' }}>
             <div className="year">{year}</div>
             <Avatar name={champion.name} url={champion.avatar_url} size={44} />
             <div className="row-main">
@@ -443,10 +510,7 @@ function AnnualChampions({ players, matches, onYearClick }) {
   );
 }
 
-function YearDetailModal({ yearData, onClose }) {
-  if (!yearData) return null;
-  
-  const { year, rankings, matchCount } = yearData;
+function YearStandings({ rankings, isOver, onPlayerClick }) {
   const MIN_GAMES_TO_QUALIFY = SCORING_CONFIG.CHAMPION_MIN_GAMES;
   
   // Sort: qualified players first (by score), then unqualified (by score)
@@ -459,26 +523,218 @@ function YearDetailModal({ yearData, onClose }) {
   });
   
   return (
-    <Section small title={`${matchCount} games played`} note={`Players need ${MIN_GAMES_TO_QUALIFY} or more games to qualify.`}>
+    <Section title={isOver ? 'Final Standings' : 'Standings So Far'} note={`Players need ${MIN_GAMES_TO_QUALIFY} or more games to qualify.`}>
       <Card>
         {sortedRankings.map(player => {
           const qualified = player.gamesPlayed >= MIN_GAMES_TO_QUALIFY;
           const qualifiedIdx = qualified ? rankings.filter(p => p.gamesPlayed >= MIN_GAMES_TO_QUALIFY).findIndex(p => p.id === player.id) : -1;
           
           return (
-            <Row key={player.id} style={{ '--inset': '110px' }}>
+            <Row key={player.id} onClick={() => onPlayerClick(player)} style={{ '--inset': '110px' }}>
               <RankBadge rank={qualified ? qualifiedIdx + 1 : '–'} />
               <Avatar name={player.name} url={player.avatar_url} size={40} />
               <div className="row-main">
                 <div className="row-title">{player.name}</div>
-                <div className="row-sub">{qualifiedIdx === 0 && 'Champion · '}{player.gamesPlayed} {player.gamesPlayed === 1 ? 'game' : 'games'}{!qualified && ' · Not qualified'}</div>
+                <div className="row-sub">{qualifiedIdx === 0 && isOver && 'Champion · '}{player.gamesPlayed} {player.gamesPlayed === 1 ? 'game' : 'games'}{!qualified && ' · Not qualified'}</div>
               </div>
               <div className={`row-value ${!qualified ? 'secondary' : player.scaledScore >= 100 ? 'above' : ''}`}>{player.scaledScore}</div>
+              <ChevronRight size={18} className="chevron" />
             </Row>
           );
         })}
       </Card>
     </Section>
+  );
+}
+
+// Dates are plain days, so format them in UTC to keep the day the same everywhere
+function formatDay(date) {
+  return new Date(date).toLocaleDateString('en-NZ', { day: 'numeric', month: 'long', timeZone: 'UTC' });
+}
+
+/** The one-line facts of a year, leaving out any the data can't support. */
+function getHighlights(recap) {
+  const { topGames, biggestDays, mostWins, bestStreaks, mostImproved, closestRivalries, biggestMismatches } = recap;
+  const names = items => joinNames(items.map(i => i.player.name));
+  const pairs = (items, text) => items.map(text).join('; ');
+  // Pairs tied for a highlight always share the same score
+  const pairRecord = ([{ leader, high, low }, ...rest]) =>
+    `${rest.length > 0 ? 'Each finished' : `${leader.name} finished`} ahead ${plural(high, 'time')} to ${low}`;
+  
+  return [
+    topGames[0].count >= 2 && {
+      label: 'Most played',
+      title: joinNames(topGames.map(g => g.game.name)),
+      detail: `${topGames[0].count} times${topGames.length > 1 ? ' each' : ''}`
+    },
+    biggestDays.length > 0 && {
+      label: 'Biggest day',
+      title: biggestDays.length <= 2 ? joinNames(biggestDays.map(d => formatDay(d.date))) : `${biggestDays.length} different days`,
+      detail: `${biggestDays[0].count} matches${biggestDays.length > 1 ? ' each' : ''}`
+    },
+    mostWins.length > 0 && {
+      label: 'Most wins',
+      title: names(mostWins),
+      detail: `${plural(mostWins[0].wins, 'win')}${mostWins.length > 1 ? ' each' : ''}`
+    },
+    bestStreaks.length > 0 && {
+      label: 'Longest winning streak',
+      title: names(bestStreaks),
+      detail: `${bestStreaks[0].length} in a row${bestStreaks.length > 1 ? ' each' : ''}`
+    },
+    mostImproved.length > 0 && {
+      label: 'Most improved',
+      title: names(mostImproved),
+      detail: `Rating up ${mostImproved[0].change} on ${recap.year - 1}${mostImproved.length > 1 ? ' each' : `, from ${mostImproved[0].from} to ${mostImproved[0].to}`}`
+    },
+    closestRivalries.length > 0 && {
+      label: 'Closest rivalry',
+      title: pairs(closestRivalries, p => `${p.leader.name} and ${p.other.name}`),
+      detail: closestRivalries[0].high === closestRivalries[0].low
+        ? `Dead level, finishing ahead ${closestRivalries[0].high} times each`
+        : pairRecord(closestRivalries)
+    },
+    biggestMismatches.length > 0 && {
+      label: 'Most one-sided',
+      title: pairs(biggestMismatches, p => `${p.leader.name} over ${p.other.name}`),
+      detail: pairRecord(biggestMismatches)
+    }
+  ].filter(Boolean);
+}
+
+function YearInReviewPage({ players, matches, year, onYearChange, onPlayerClick, onBack }) {
+  const years = useMemo(() => getYears(matches), [matches]);
+  const recap = useMemo(() => getYearRecap(players, matches, year), [players, matches, year]);
+  const isOver = year < new Date().getFullYear();
+  const { champion, runnerUp, matchCount, previousMatchCount, newGames, specialists } = recap;
+  const playedOnce = newGames.filter(g => g.count === 1).map(g => g.game.name);
+  
+  // Deleting a year's last result while it's open leaves nothing to review
+  if (matchCount === 0) {
+    return (
+      <div className="page">
+        <Button variant="ghost" className="btn-back" onClick={onBack}><ChevronLeft size={20} />Home</Button>
+        <Card><p className="empty">No games recorded in {year}.</p></Card>
+      </div>
+    );
+  }
+  
+  const change = matchCount - previousMatchCount;
+  const comparison = previousMatchCount === 0 ? null
+    : change === 0 ? `The same number of matches as ${year - 1}.`
+    : `${change > 0 ? 'Up' : 'Down'} from ${plural(previousMatchCount, 'match', 'matches')} in ${year - 1}.`;
+  
+  return (
+    <div className="page">
+      <div className="recap-head">
+        <Button variant="ghost" className="btn-back" onClick={onBack}><ChevronLeft size={20} />Home</Button>
+        <h2 className="page-title">{year} in Review</h2>
+        {!isOver && <p className="secondary">The year so far.</p>}
+        <div className="chips" role="group" aria-label="Year">
+          {years.map(y => <button key={y} type="button" className="chip" aria-pressed={y === year} onClick={() => onYearChange(y)}>{y}</button>)}
+        </div>
+      </div>
+      
+      {champion && (
+        <Card className="card-body recap-champion">
+          <Avatar name={champion.name} url={champion.avatar_url} size={88} />
+          <div>
+            <div className="recap-label">{isOver ? 'Champion' : 'Leading'}</div>
+            <h3>{champion.name}</h3>
+            <p className="secondary">Rated {champion.scaledScore} over {champion.gamesPlayed} games{runnerUp && `, ahead of ${runnerUp.name} on ${runnerUp.scaledScore}`}</p>
+          </div>
+        </Card>
+      )}
+      
+      <div>
+        <Card className="stats stats-4">
+          {[
+            [matchCount, matchCount === 1 ? 'Match' : 'Matches'],
+            [recap.dayCount, recap.dayCount === 1 ? 'Day' : 'Days'],
+            [recap.gameCount, recap.gameCount === 1 ? 'Game' : 'Games'],
+            [`~${Math.round(recap.minutes / 60)}`, 'Hours']
+          ].map(([value, label]) => (
+            <div key={label}>
+              <div className="stat-value">{value}</div>
+              <div className="footnote">{label}</div>
+            </div>
+          ))}
+        </Card>
+        <p className="footnote recap-note">{comparison} Hours are estimated from each game's usual playing time.</p>
+      </div>
+      
+      <Section title="Highlights">
+        <Card>
+          {getHighlights(recap).map(({ label, title, detail }) => (
+            <Row key={label}>
+              <div className="row-main">
+                <div className="footnote">{label}</div>
+                <div className="row-title">{title}</div>
+                <div className="row-sub">{detail}</div>
+              </div>
+            </Row>
+          ))}
+        </Card>
+      </Section>
+      
+      <YearStandings rankings={recap.rankings} isOver={isOver} onPlayerClick={onPlayerClick} />
+      
+      {specialists.length > 0 && (
+        <Section title="Game Specialists" note={`The best win rate at each game in ${year}, with at least ${INSIGHT_CONFIG.SPECIALIST_MIN_PLAYS} plays.`}>
+          <Card>
+            {specialists.map(({ game, holders }) => (
+              <Row key={game.id}>
+                <div className="row-main">
+                  <div className="row-title">{game.name}</div>
+                  <div className="row-sub">{joinNames(holders.map(h => h.player.name))}</div>
+                </div>
+                <span className="num" style={{ fontWeight: 600 }}>Won {holders[0].wins} of {holders[0].plays}{holders.length > 1 && ' each'}</span>
+              </Row>
+            ))}
+          </Card>
+        </Section>
+      )}
+      
+      {newGames.length > 0 && (
+        <Section title="New to the Table" note={`${plural(newGames.length, 'game')} the league hadn't recorded before ${year}.`}>
+          <Card>
+            {newGames.filter(g => g.count > 1).map(({ game, count }) => (
+              <Row key={game.id}>
+                <div className="row-main row-title">{game.name}</div>
+                <span className="secondary num">{plural(count, 'play')}</span>
+              </Row>
+            ))}
+            {playedOnce.length > 0 && (
+              <Row>
+                <div className="row-main">
+                  <div className="row-title">Played once</div>
+                  <div className="row-sub">{joinNames(playedOnce)}</div>
+                </div>
+              </Row>
+            )}
+          </Card>
+        </Section>
+      )}
+    </div>
+  );
+}
+
+function YearInReviewLink({ matches, onYearClick }) {
+  const year = useMemo(() => getFeaturedYear(matches), [matches]);
+  if (year === null) return null;
+  const count = matches.filter(m => getYear(m) === year).length;
+  
+  return (
+    <Card>
+      <Row onClick={() => onYearClick(year)}>
+        <div className="recap-icon"><CalendarDays size={24} /></div>
+        <div className="row-main">
+          <div className="row-title">{year} in Review</div>
+          <div className="row-sub">Highlights from {count} matches</div>
+        </div>
+        <ChevronRight size={18} className="chevron" />
+      </Row>
+    </Card>
   );
 }
 
@@ -579,8 +835,9 @@ function HistoryPage({ matches, games, players, onEdit }) {
   );
 }
 
-function GamesPage({ games, matches, onAdd }) {
+function GamesPage({ games, players, matches, onAdd }) {
   const gameStats = useMemo(() => {
+    const specialists = new Map(getSpecialists(players, matches).map(s => [s.game.id, s.holders]));
     return games.map(game => {
       const gameMatches = matches.filter(m => m.game_id === game.id);
       const playerWins = {};
@@ -597,9 +854,9 @@ function GamesPage({ games, matches, onAdd }) {
       // Calculate game weight (impact on scores)
       const gameWeight = getGameMultipliers(game).weight;
       
-      return { ...game, timesPlayed: gameMatches.length, lastPlayed: gameMatches[0]?.date_played, topPlayers: sortedWinners, gameWeight };
+      return { ...game, timesPlayed: gameMatches.length, lastPlayed: gameMatches[0]?.date_played, topPlayers: sortedWinners, gameWeight, specialists: specialists.get(game.id) || [] };
     }).sort((a, b) => b.timesPlayed - a.timesPlayed);
-  }, [games, matches]);
+  }, [games, players, matches]);
   
   return (
     <div className="page">
@@ -622,6 +879,11 @@ function GamesPage({ games, matches, onAdd }) {
                 <span>Complexity {game.complexity}</span>
                 <span>Rating weight {game.gameWeight.toFixed(2)}×</span>
               </div>
+              {game.specialists.length > 0 && (
+                <div className="row-sub">
+                  {game.specialists.length > 1 ? 'Specialists' : 'Specialist'}: <strong className="specialist">{joinNames(game.specialists.map(s => s.player.name))}</strong> ({Math.round(game.specialists[0].winRate * 100)}% wins)
+                </div>
+              )}
               {game.topPlayers.length > 0 && (
                 <div className="row-sub">
                   Top: {game.topPlayers.map(([name, wins]) => `${name} (${wins} ${wins === 1 ? 'win' : 'wins'})`).join(', ')}
@@ -1008,7 +1270,7 @@ export default function App() {
   const [games, setGames] = useState([]);
   const [matches, setMatches] = useState([]);
   const [selectedPlayer, setSelectedPlayer] = useState(null);
-  const [selectedYear, setSelectedYear] = useState(null);
+  const [recapYear, setRecapYear] = useState(null);
   const [showAddResult, setShowAddResult] = useState(false);
   const [showAddGame, setShowAddGame] = useState(false);
   const [editingMatch, setEditingMatch] = useState(null);
@@ -1016,6 +1278,9 @@ export default function App() {
   const { user, canEdit } = useScorekeeper();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
+
+  const goTo = (nextView) => { setView(nextView); window.scrollTo(0, 0); };
+  const openRecap = (year) => { setRecapYear(year); goTo('recap'); };
 
   // Fetch all data from Supabase on mount
   useEffect(() => {
@@ -1095,7 +1360,7 @@ export default function App() {
               { id: 'games', label: 'Games', icon: Gamepad2 },
               { id: 'audit', label: 'Audit', icon: Calculator }
             ].map(({ id, label, icon: Icon }) => (
-              <button key={id} type="button" className="tab" aria-current={view === id ? 'page' : undefined} onClick={() => { setView(id); window.scrollTo(0, 0); }}>
+              <button key={id} type="button" className="tab" aria-current={view === id || (id === 'home' && view === 'recap') ? 'page' : undefined} onClick={() => goTo(id)}>
                 <Icon size={17} />{label}
               </button>
             ))}
@@ -1120,13 +1385,18 @@ export default function App() {
           <div className="home">
             <div>
               <Leaderboard players={players} matches={matches} onPlayerClick={setSelectedPlayer} />
-              <AnnualChampions players={players} matches={matches} onYearClick={setSelectedYear} />
+              <YearInReviewLink matches={matches} onYearClick={openRecap} />
+              <AnnualChampions players={players} matches={matches} onYearClick={openRecap} />
             </div>
             <div>
               <RecentGames matches={matches} />
               <RatingHistoryChart players={players} matches={matches} />
             </div>
           </div>
+        )}
+        
+        {view === 'recap' && (
+          <YearInReviewPage players={players} matches={matches} year={recapYear} onYearChange={setRecapYear} onPlayerClick={setSelectedPlayer} onBack={() => goTo('home')} />
         )}
         
         {view === 'history' && <HistoryPage matches={matches} games={games} players={players} onEdit={canEdit ? setEditingMatch : null} />}
@@ -1149,7 +1419,7 @@ export default function App() {
           </div>
         )}
         
-        {view === 'games' && <GamesPage games={games} matches={matches} onAdd={canEdit ? () => setShowAddGame(true) : null} />}
+        {view === 'games' && <GamesPage games={games} players={players} matches={matches} onAdd={canEdit ? () => setShowAddGame(true) : null} />}
         
         {view === 'audit' && <AuditPage players={players} matches={matches} />}
       </main>
@@ -1171,11 +1441,7 @@ export default function App() {
       </Modal>
       
       <Modal isOpen={!!selectedPlayer} onClose={() => setSelectedPlayer(null)} title="Player Profile">
-        {selectedPlayer && <PlayerProfile player={selectedPlayer} matches={matches} games={games} onClose={() => setSelectedPlayer(null)} />}
-      </Modal>
-      
-      <Modal isOpen={!!selectedYear} onClose={() => setSelectedYear(null)} title={`${selectedYear?.year} Season`}>
-        {selectedYear && <YearDetailModal yearData={selectedYear} onClose={() => setSelectedYear(null)} />}
+        {selectedPlayer && <PlayerProfile player={selectedPlayer} players={players} matches={matches} />}
       </Modal>
     </div>
   );

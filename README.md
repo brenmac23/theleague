@@ -10,7 +10,10 @@ A beautiful, feature-rich leaderboard for tracking your board game group's perfo
 - **Player Profiles** - Individual stats, game history, best/worst games, and badges
 - **Game Library** - All your board games with play history and per-game rankings
 - **Rating History** - Visual charts showing performance over time
+- **Rivalries** - Each player's head-to-head record against everyone else, on their profile
+- **Game Specialists** - Who has the best win rate at each game (at least 3 plays, 2 wins and a third of that game's plays)
 - **Annual Champions** - Yearly awards with no recency decay
+- **Year in Review** - Champion, highlights, standings and new games for each year
 - **Auto-Generated Summaries** - Fun, readable descriptions of recent games
 - **Easy Data Entry** - Simple forms to add new games and results
 
@@ -148,6 +151,8 @@ board-game-leaderboard/
 │   ├── styles.css        # Colours, type and layout
 │   └── lib/
 │       ├── scoring.js       # Scoring algorithm (all of it)
+│       ├── insights.js      # Rivalries, specialists and yearly recap
+│       ├── insights.test.js # Tests: npm test
 │       ├── scoring.test.js  # Tests: npm test
 │       └── supabase.js   # Database client & helpers
 ├── netlify/
