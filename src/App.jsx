@@ -1,43 +1,8 @@
-import React, { useState, useMemo, useEffect } from 'react';
-import { Trophy, Users, Gamepad2, Calendar, TrendingUp, Plus, Star, Medal, Crown, Target, Award, ChevronRight, Clock, Brain, History, X, Check, Filter, Search, Loader2 } from 'lucide-react';
+import React, { useState, useMemo, useEffect, useRef } from 'react';
+import { Trophy, Users, Gamepad2, Calendar, TrendingUp, Plus, Star, Medal, Crown, Target, Award, ChevronRight, Clock, Brain, History, X, Check, Filter, Search, Loader2, Pencil, Trash2, LogIn, LogOut } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer, Legend } from 'recharts';
-import { createClient } from '@supabase/supabase-js';
-
-// Initialize Supabase client
-const supabaseUrl = import.meta.env.VITE_SUPABASE_URL;
-const supabaseAnonKey = import.meta.env.VITE_SUPABASE_ANON_KEY;
-const supabase = createClient(supabaseUrl, supabaseAnonKey);
-
-// Placeholder while loading
-
-const SCORING_CONFIG = {
-  PLACEMENT_EXPONENT: 1.25,  // Higher = more reward for winning
-  BASELINE_PLAYERS: 4,       // 4-player game is the baseline
-  PARTICIPATION_MULTIPLIER: 1  // sqrt(games) × this value
-};
-
-function calculateMatchPoints({ placement, playerCount, durationMinutes, complexity, isCoop, isTeam, datePlayed, includeRecency = true, referenceDate = null }) {
-  // New formula: (proportion of field beaten)^1.25 * (players/4) * 100
-  const proportionBeaten = (playerCount - placement + 1) / playerCount;
-  const basePoints = Math.pow(proportionBeaten, SCORING_CONFIG.PLACEMENT_EXPONENT) * (playerCount / SCORING_CONFIG.BASELINE_PLAYERS) * 100;
-  
-  const timeMult = durationMinutes / 45;
-  const complexityMult = Math.max(0.9, Math.min(1.15, 0.9 + complexity * 0.05));
-  const gameTypeMult = isCoop ? 0.25 : isTeam ? 0.75 : 1.0;
-  
-  let recencyMult = 1.0;
-  if (includeRecency) {
-    const refDate = referenceDate || new Date();
-    const daysSince = Math.floor((refDate - new Date(datePlayed)) / (1000 * 60 * 60 * 24));
-    if (daysSince > 365 * 4) recencyMult = 0.25;
-    else if (daysSince > 365) {
-      const decayProgress = (daysSince - 365) / (365 * 3);
-      recencyMult = 1.0 - decayProgress * 0.75;
-    }
-  }
-  
-  return basePoints * timeMult * complexityMult * gameTypeMult * recencyMult;
-}
+import { SCORING_CONFIG, calculateRankings, calculateYear, getGameMultipliers, getRecencyMultiplier, getBasePoints, getYear } from './lib/scoring';
+import { supabase, fetchPlayers, fetchGames, fetchMatches, createGame, saveMatch, deleteMatch, signIn, signOut, isScorekeeper } from './lib/supabase';
 
 function generateMatchSummary(match) {
   const { games, match_results } = match;
@@ -128,14 +93,14 @@ function Card({ children, style = {}, onClick }) {
   );
 }
 
-function Button({ children, onClick, variant = 'primary', disabled, style = {} }) {
+function Button({ children, onClick, type = 'button', variant = 'primary', disabled, style = {} }) {
   const variants = {
     primary: { bg: COLORS.accent, color: 'white', border: 'none' },
     secondary: { bg: COLORS.card, color: COLORS.text, border: `1px solid ${COLORS.border}` },
     ghost: { bg: 'transparent', color: COLORS.textMuted, border: 'none' }
   };
   return (
-    <button onClick={onClick} disabled={disabled}
+    <button type={type} onClick={onClick} disabled={disabled}
       style={{ backgroundColor: variants[variant].bg, color: variants[variant].color, border: variants[variant].border, borderRadius: 8, padding: '10px 16px', fontSize: 14, fontWeight: 600, cursor: disabled ? 'not-allowed' : 'pointer', opacity: disabled ? 0.5 : 1, display: 'flex', alignItems: 'center', gap: 8, transition: 'all 0.2s ease', ...style }}>
       {children}
     </button>
@@ -158,43 +123,7 @@ function Modal({ isOpen, onClose, title, children }) {
 }
 
 function Leaderboard({ players, matches, onPlayerClick }) {
-  const rankings = useMemo(() => {
-    const playerScores = {};
-    players.forEach(p => { playerScores[p.id] = { player: p, totalPoints: 0, totalPotential: 0, games: 0 }; });
-    
-    matches.forEach(match => {
-      const playerCount = match.match_results.length;
-      // Calculate potential (1st place) points for this match
-      const potentialPoints = calculateMatchPoints({ placement: 1, playerCount, durationMinutes: match.games.duration_minutes, complexity: parseFloat(match.games.complexity), isCoop: match.games.is_coop, isTeam: match.games.is_team, datePlayed: match.date_played, includeRecency: true });
-      
-      match.match_results.forEach(result => {
-        if (playerScores[result.player_id]) {
-          const points = calculateMatchPoints({ placement: result.placement, playerCount, durationMinutes: match.games.duration_minutes, complexity: parseFloat(match.games.complexity), isCoop: match.games.is_coop, isTeam: match.games.is_team, datePlayed: match.date_played, includeRecency: true });
-          playerScores[result.player_id].totalPoints += points;
-          playerScores[result.player_id].totalPotential += potentialPoints;
-          playerScores[result.player_id].games++;
-        }
-      });
-    });
-    
-    // Calculate raw scores: points earned as ratio of potential + participation bonus
-    const rawScores = Object.values(playerScores)
-      .filter(ps => ps.games > 0)
-      .map(ps => {
-        const pointsRatio = ps.totalPoints / ps.totalPotential; // What % of potential points earned
-        const participationBonus = Math.sqrt(ps.games) * SCORING_CONFIG.PARTICIPATION_MULTIPLIER;
-        return { ...ps.player, pointsRatio, participationBonus, rawScore: (pointsRatio * 100) + participationBonus, gamesPlayed: ps.games, totalPoints: ps.totalPoints, totalPotential: ps.totalPotential };
-      });
-    
-    // Calculate league average
-    const totalRawScore = rawScores.reduce((sum, p) => sum + p.rawScore, 0);
-    const leagueAverage = rawScores.length > 0 ? totalRawScore / rawScores.length : 1;
-    
-    // Scale to 100 = average (like wRC+)
-    return rawScores
-      .map(p => ({ ...p, scaledScore: Math.round((p.rawScore / leagueAverage) * 100) }))
-      .sort((a, b) => b.scaledScore - a.scaledScore);
-  }, [players, matches]);
+  const rankings = useMemo(() => calculateRankings(players, matches), [players, matches]);
   
   return (
     <Card>
@@ -270,63 +199,13 @@ function RatingHistoryChart({ players, matches }) {
       // Get all matches up to and including this month
       const matchesToDate = sortedMatches.filter(m => m.date_played.substring(0, 7) <= monthKey);
       
-      // Calculate scores for each player as of this date
-      const playerScores = {};
-      players.forEach(p => { playerScores[p.id] = { totalPoints: 0, totalPotential: 0, games: 0 }; });
-      
-      matchesToDate.forEach(match => {
-        const playerCount = match.match_results.length;
-        // Calculate potential (1st place) points for this match
-        const potentialPoints = calculateMatchPoints({
-          placement: 1,
-          playerCount,
-          durationMinutes: match.games.duration_minutes,
-          complexity: parseFloat(match.games.complexity),
-          isCoop: match.games.is_coop,
-          isTeam: match.games.is_team,
-          datePlayed: match.date_played,
-          includeRecency: true,
-          referenceDate
-        });
-        
-        match.match_results.forEach(result => {
-          if (playerScores[result.player_id]) {
-            const points = calculateMatchPoints({
-              placement: result.placement,
-              playerCount,
-              durationMinutes: match.games.duration_minutes,
-              complexity: parseFloat(match.games.complexity),
-              isCoop: match.games.is_coop,
-              isTeam: match.games.is_team,
-              datePlayed: match.date_played,
-              includeRecency: true,
-              referenceDate
-            });
-            playerScores[result.player_id].totalPoints += points;
-            playerScores[result.player_id].totalPotential += potentialPoints;
-            playerScores[result.player_id].games++;
-          }
-        });
-      });
-      
-      // Calculate raw scores: points earned as ratio of potential + participation bonus
-      const rawScores = Object.entries(playerScores)
-        .filter(([_, data]) => data.games > 0)
-        .map(([id, data]) => {
-          const pointsRatio = data.totalPoints / data.totalPotential;
-          const participationBonus = Math.sqrt(data.games) * SCORING_CONFIG.PARTICIPATION_MULTIPLIER;
-          return { id, rawScore: (pointsRatio * 100) + participationBonus, games: data.games };
-        });
-      
-      // Calculate league average and scale to 100
-      const totalRawScore = rawScores.reduce((sum, p) => sum + p.rawScore, 0);
-      const leagueAverage = rawScores.length > 0 ? totalRawScore / rawScores.length : 1;
+      const rankings = calculateRankings(players, matchesToDate, { referenceDate });
       
       const entry = { month: monthKey };
       players.forEach(p => {
-        const playerData = rawScores.find(r => r.id === p.id);
+        const playerData = rankings.find(r => r.id === p.id);
         // Only display score once player has 10+ games (let rating stabilize)
-        entry[p.name] = (playerData && playerData.games >= 10) ? Math.round((playerData.rawScore / leagueAverage) * 100) : null;
+        entry[p.name] = (playerData && playerData.gamesPlayed >= 10) ? playerData.scaledScore : null;
       });
       
       return entry;
@@ -513,52 +392,15 @@ function AnnualChampions({ players, matches, onYearClick }) {
   const currentYear = new Date().getFullYear();
   
   const years = useMemo(() => {
-    const yearSet = new Set(matches.map(m => new Date(m.date_played).getFullYear()));
+    const yearSet = new Set(matches.map(getYear));
     // Exclude current year - champion only crowned after year ends
     return [...yearSet].filter(y => y < currentYear).sort((a, b) => b - a);
   }, [matches, currentYear]);
   
-  const champions = useMemo(() => {
-    return years.map(year => {
-      const yearMatches = matches.filter(m => new Date(m.date_played).getFullYear() === year);
-      const playerScores = {};
-      players.forEach(p => { playerScores[p.id] = { player: p, totalPoints: 0, totalPotential: 0, games: 0 }; });
-      
-      yearMatches.forEach(match => {
-        const playerCount = match.match_results.length;
-        const potentialPoints = calculateMatchPoints({ placement: 1, playerCount, durationMinutes: match.games.duration_minutes, complexity: parseFloat(match.games.complexity), isCoop: match.games.is_coop, isTeam: match.games.is_team, datePlayed: match.date_played, includeRecency: false });
-        
-        match.match_results.forEach(result => {
-          if (playerScores[result.player_id]) {
-            const points = calculateMatchPoints({ placement: result.placement, playerCount, durationMinutes: match.games.duration_minutes, complexity: parseFloat(match.games.complexity), isCoop: match.games.is_coop, isTeam: match.games.is_team, datePlayed: match.date_played, includeRecency: false });
-            playerScores[result.player_id].totalPoints += points;
-            playerScores[result.player_id].totalPotential += potentialPoints;
-            playerScores[result.player_id].games++;
-          }
-        });
-      });
-      
-      const rawScores = Object.values(playerScores).filter(ps => ps.games > 0).map(ps => {
-        const pointsRatio = ps.totalPoints / ps.totalPotential;
-        const participationBonus = Math.sqrt(ps.games) * SCORING_CONFIG.PARTICIPATION_MULTIPLIER;
-        return { ...ps.player, pointsRatio, participationBonus, rawScore: (pointsRatio * 100) + participationBonus, gamesPlayed: ps.games };
-      });
-      
-      const totalRawScore = rawScores.reduce((sum, p) => sum + p.rawScore, 0);
-      const leagueAverage = rawScores.length > 0 ? totalRawScore / rawScores.length : 1;
-      
-      const rankings = rawScores
-        .map(p => ({ ...p, scaledScore: Math.round((p.rawScore / leagueAverage) * 100) }))
-        .sort((a, b) => b.scaledScore - a.scaledScore);
-      
-      // Only players with 5+ games qualify for champion
-      const qualifiedRankings = rankings.filter(p => p.gamesPlayed >= 5);
-      const champion = qualifiedRankings[0] || null;
-      const runnerUp = qualifiedRankings[1] || null;
-      
-      return { year, champion, runnerUp, rankings, matchCount: yearMatches.length };
-    });
-  }, [years, players, matches]);
+  const champions = useMemo(
+    () => years.map(year => calculateYear(players, matches, year)),
+    [years, players, matches]
+  );
   
   // Filter out years with no qualified champion
   const validChampions = champions.filter(c => c.champion !== null);
@@ -597,7 +439,7 @@ function YearDetailModal({ yearData, onClose }) {
   if (!yearData) return null;
   
   const { year, rankings, matchCount } = yearData;
-  const MIN_GAMES_TO_QUALIFY = 5;
+  const MIN_GAMES_TO_QUALIFY = SCORING_CONFIG.CHAMPION_MIN_GAMES;
   
   // Sort: qualified players first (by score), then unqualified (by score)
   const sortedRankings = [...rankings].sort((a, b) => {
@@ -605,7 +447,7 @@ function YearDetailModal({ yearData, onClose }) {
     const bQualified = b.gamesPlayed >= MIN_GAMES_TO_QUALIFY;
     if (aQualified && !bQualified) return -1;
     if (!aQualified && bQualified) return 1;
-    return b.scaledScore - a.scaledScore;
+    return b.rawScore - a.rawScore;
   });
   
   const qualifiedCount = rankings.filter(p => p.gamesPlayed >= MIN_GAMES_TO_QUALIFY).length;
@@ -643,7 +485,7 @@ function YearDetailModal({ yearData, onClose }) {
   );
 }
 
-function HistoryPage({ matches, games, players }) {
+function HistoryPage({ matches, games, players, onEdit }) {
   const [searchTerm, setSearchTerm] = useState('');
   const [gameFilter, setGameFilter] = useState('all');
   const [playerFilter, setPlayerFilter] = useState('all');
@@ -732,8 +574,11 @@ function HistoryPage({ matches, games, players }) {
             
             return (
               <div key={match.id} style={{ display: 'grid', gridTemplateColumns: '100px 1fr 2fr 120px', padding: '14px 20px', borderBottom: idx < filteredMatches.length - 1 ? `1px solid ${COLORS.border}` : 'none', alignItems: 'center' }}>
-                <span style={{ fontSize: 13, color: COLORS.textMuted }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 2, fontSize: 13, color: COLORS.textMuted }}>
                   {new Date(match.date_played).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: '2-digit' })}
+                  {onEdit && (
+                    <button type="button" onClick={() => onEdit(match)} aria-label={`Edit ${match.games.name} result`} title="Edit result" style={{ background: 'none', border: 'none', color: COLORS.accent, cursor: 'pointer', padding: 6, display: 'flex' }}><Pencil size={16} /></button>
+                  )}
                 </span>
                 <div>
                   <span style={{ fontWeight: 500, color: COLORS.text }}>{match.games.name}</span>
@@ -776,10 +621,7 @@ function GamesPage({ games, matches }) {
       const sortedWinners = Object.entries(playerWins).sort((a, b) => b[1] - a[1]).slice(0, 3);
       
       // Calculate game weight (impact on scores)
-      const timeMult = game.duration_minutes / 45;
-      const complexityMult = Math.max(0.9, Math.min(1.15, 0.9 + parseFloat(game.complexity) * 0.05));
-      const typeMult = game.is_coop ? 0.25 : game.is_team ? 0.75 : 1.0;
-      const gameWeight = timeMult * complexityMult * typeMult;
+      const gameWeight = getGameMultipliers(game).weight;
       
       return { ...game, timesPlayed: gameMatches.length, lastPlayed: gameMatches[0]?.date_played, topPlayers: sortedWinners, gameWeight };
     }).sort((a, b) => b.timesPlayed - a.timesPlayed);
@@ -827,69 +669,7 @@ function GamesPage({ games, matches }) {
 }
 
 function AuditPage({ players, matches }) {
-  const [selectedMatch, setSelectedMatch] = useState(null);
-  
-  const auditData = useMemo(() => {
-    // Calculate current standings with full breakdown
-    const playerScores = {};
-    players.forEach(p => { playerScores[p.id] = { player: p, totalPoints: 0, totalPotential: 0, games: 0, matchDetails: [] }; });
-    
-    matches.forEach(match => {
-      const playerCount = match.match_results.length;
-      const timeMult = match.games.duration_minutes / 45;
-      const complexityMult = Math.max(0.9, Math.min(1.15, 0.9 + parseFloat(match.games.complexity) * 0.05));
-      const gameTypeMult = match.games.is_coop ? 0.25 : match.games.is_team ? 0.75 : 1.0;
-      const daysSince = Math.floor((new Date() - new Date(match.date_played)) / (1000 * 60 * 60 * 24));
-      let recencyMult = 1.0;
-      if (daysSince > 365 * 4) recencyMult = 0.25;
-      else if (daysSince > 365) recencyMult = 1.0 - ((daysSince - 365) / (365 * 3)) * 0.75;
-      
-      // Calculate potential (1st place) points for this match
-      const potentialBase = Math.pow(1, SCORING_CONFIG.PLACEMENT_EXPONENT) * (playerCount / SCORING_CONFIG.BASELINE_PLAYERS) * 100;
-      const potentialPoints = potentialBase * timeMult * complexityMult * gameTypeMult * recencyMult;
-      
-      match.match_results.forEach(result => {
-        if (playerScores[result.player_id]) {
-          const proportionBeaten = (playerCount - result.placement + 1) / playerCount;
-          const basePoints = Math.pow(proportionBeaten, SCORING_CONFIG.PLACEMENT_EXPONENT) * (playerCount / SCORING_CONFIG.BASELINE_PLAYERS) * 100;
-          const points = basePoints * timeMult * complexityMult * gameTypeMult * recencyMult;
-          
-          playerScores[result.player_id].totalPoints += points;
-          playerScores[result.player_id].totalPotential += potentialPoints;
-          playerScores[result.player_id].games++;
-          playerScores[result.player_id].matchDetails.push({
-            matchId: match.id,
-            date: match.date_played,
-            game: match.games.name,
-            placement: result.placement,
-            playerCount,
-            basePoints: basePoints.toFixed(2),
-            potentialPoints: potentialPoints.toFixed(2),
-            timeMult: timeMult.toFixed(3),
-            complexityMult: complexityMult.toFixed(3),
-            gameTypeMult,
-            recencyMult: recencyMult.toFixed(3),
-            finalPoints: points.toFixed(2)
-          });
-        }
-      });
-    });
-    
-    const rawScores = Object.values(playerScores).filter(ps => ps.games > 0).map(ps => {
-      const pointsRatio = ps.totalPoints / ps.totalPotential;
-      const participationBonus = Math.sqrt(ps.games) * SCORING_CONFIG.PARTICIPATION_MULTIPLIER;
-      return { ...ps, pointsRatio, participationBonus, rawScore: (pointsRatio * 100) + participationBonus };
-    });
-    
-    const totalRawScore = rawScores.reduce((sum, p) => sum + p.rawScore, 0);
-    const leagueAverage = rawScores.length > 0 ? totalRawScore / rawScores.length : 1;
-    
-    return rawScores.map(p => ({
-      ...p,
-      leagueAverage,
-      scaledScore: Math.round((p.rawScore / leagueAverage) * 100)
-    })).sort((a, b) => b.scaledScore - a.scaledScore);
-  }, [players, matches]);
+  const auditData = useMemo(() => calculateRankings(players, matches), [players, matches]);
   
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -915,9 +695,9 @@ function AuditPage({ players, matches }) {
             </thead>
             <tbody>
               {auditData.map((p, idx) => (
-                <tr key={p.player.id} style={{ borderBottom: `1px solid ${COLORS.border}`, backgroundColor: idx % 2 === 0 ? 'white' : COLORS.bg }}>
-                  <td style={{ padding: '10px 12px', fontWeight: 500 }}>{p.player.name}</td>
-                  <td style={{ padding: '10px 12px', textAlign: 'right' }}>{p.games}</td>
+                <tr key={p.id} style={{ borderBottom: `1px solid ${COLORS.border}`, backgroundColor: idx % 2 === 0 ? 'white' : COLORS.bg }}>
+                  <td style={{ padding: '10px 12px', fontWeight: 500 }}>{p.name}</td>
+                  <td style={{ padding: '10px 12px', textAlign: 'right' }}>{p.gamesPlayed}</td>
                   <td style={{ padding: '10px 12px', textAlign: 'right' }}>{p.totalPoints.toFixed(2)}</td>
                   <td style={{ padding: '10px 12px', textAlign: 'right' }}>{p.totalPotential.toFixed(2)}</td>
                   <td style={{ padding: '10px 12px', textAlign: 'right' }}>{(p.pointsRatio * 100).toFixed(1)}%</td>
@@ -933,7 +713,7 @@ function AuditPage({ players, matches }) {
       
       <Card>
         <h3 style={{ margin: '0 0 16px', fontSize: 18, fontWeight: 600, color: COLORS.text }}>Match-by-Match Breakdown</h3>
-        <p style={{ color: COLORS.textMuted, fontSize: 13, marginBottom: 16 }}>Click a player above to see their match details, or view recent matches:</p>
+        <p style={{ color: COLORS.textMuted, fontSize: 13, marginBottom: 16 }}>The 20 most recent matches, with what each was worth:</p>
         
         <div style={{ maxHeight: 400, overflowY: 'auto' }}>
           <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12 }}>
@@ -954,13 +734,8 @@ function AuditPage({ players, matches }) {
               {matches.slice(0, 20).map((match, idx) => {
                 const playerCount = match.match_results.length;
                 const sorted = [...match.match_results].sort((a, b) => a.placement - b.placement);
-                const timeMult = match.games.duration_minutes / 45;
-                const complexityMult = Math.max(0.9, Math.min(1.15, 0.9 + parseFloat(match.games.complexity) * 0.05));
-                const gameTypeMult = match.games.is_coop ? 0.25 : match.games.is_team ? 0.75 : 1.0;
-                const daysSince = Math.floor((new Date() - new Date(match.date_played)) / (1000 * 60 * 60 * 24));
-                let recencyMult = 1.0;
-                if (daysSince > 365 * 4) recencyMult = 0.25;
-                else if (daysSince > 365) recencyMult = 1.0 - ((daysSince - 365) / (365 * 3)) * 0.75;
+                const { time, complexity, gameType } = getGameMultipliers(match.games);
+                const recency = getRecencyMultiplier(match.date_played);
                 
                 return (
                   <tr key={match.id} style={{ borderBottom: `1px solid ${COLORS.border}`, backgroundColor: idx % 2 === 0 ? 'white' : COLORS.bg }}>
@@ -968,11 +743,11 @@ function AuditPage({ players, matches }) {
                     <td style={{ padding: '8px' }}>{match.games.name}</td>
                     <td style={{ padding: '8px', textAlign: 'center' }}>{playerCount}</td>
                     <td style={{ padding: '8px', fontSize: 11 }}>{sorted.map(r => `${r.placement}. ${r.players.name}`).join(', ')}</td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>{(100 * playerCount / SCORING_CONFIG.BASELINE_PLAYERS).toFixed(0)}</td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>{timeMult.toFixed(2)}</td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>{complexityMult.toFixed(2)}</td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>{gameTypeMult}</td>
-                    <td style={{ padding: '8px', textAlign: 'right' }}>{recencyMult.toFixed(2)}</td>
+                    <td style={{ padding: '8px', textAlign: 'right' }}>{getBasePoints(1, playerCount).toFixed(0)}</td>
+                    <td style={{ padding: '8px', textAlign: 'right' }}>{time.toFixed(2)}</td>
+                    <td style={{ padding: '8px', textAlign: 'right' }}>{complexity.toFixed(2)}</td>
+                    <td style={{ padding: '8px', textAlign: 'right' }}>{gameType}</td>
+                    <td style={{ padding: '8px', textAlign: 'right' }}>{recency.toFixed(2)}</td>
                   </tr>
                 );
               })}
@@ -985,7 +760,7 @@ function AuditPage({ players, matches }) {
         <h3 style={{ margin: '0 0 12px', fontSize: 18, fontWeight: 600, color: COLORS.text }}>Scoring Formula</h3>
         <div style={{ backgroundColor: COLORS.bg, padding: 16, borderRadius: 8, fontFamily: 'monospace', fontSize: 13, lineHeight: 1.8 }}>
           <div><strong>Base Points</strong> = ((players - placement + 1) / players)^{SCORING_CONFIG.PLACEMENT_EXPONENT} × (players / {SCORING_CONFIG.BASELINE_PLAYERS}) × 100</div>
-          <div><strong>Time Mult</strong> = duration / 45 (45 min = 1.0×)</div>
+          <div><strong>Time Mult</strong> = duration / {SCORING_CONFIG.BASELINE_MINUTES} ({SCORING_CONFIG.BASELINE_MINUTES} min = 1.0×)</div>
           <div><strong>Complexity Mult</strong> = 0.9 + (BGG complexity × 0.05), capped 0.9-1.15</div>
           <div><strong>Game Type Mult</strong> = Normal: 1.0 | Team: 0.75 | Co-op: 0.25</div>
           <div><strong>Recency Mult</strong> = 1.0 for first year, decays to 0.25 over next 3 years</div>
@@ -1003,81 +778,212 @@ function AuditPage({ players, matches }) {
   );
 }
 
-function AddResultForm({ games, players, onSubmit, onClose }) {
-  const [gameId, setGameId] = useState('');
-  const [datePlayed, setDatePlayed] = useState(new Date().toISOString().split('T')[0]);
-  const [selectedPlayers, setSelectedPlayers] = useState([]);
-  const [placements, setPlacements] = useState({});
+// Runs a save once at a time: a second click while it's in flight does nothing.
+function useSubmit() {
+  const inFlight = useRef(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState(null);
   
-  const selectedGame = games.find(g => g.id === gameId);
-  
-  const handlePlayerToggle = (playerId) => {
-    if (selectedPlayers.includes(playerId)) {
-      setSelectedPlayers(prev => prev.filter(id => id !== playerId));
-      setPlacements(prev => { const next = { ...prev }; delete next[playerId]; return next; });
-    } else if (selectedPlayers.length < 8) {
-      setSelectedPlayers(prev => [...prev, playerId]);
-      setPlacements(prev => ({ ...prev, [playerId]: 1 }));
+  const run = async (action) => {
+    if (inFlight.current) return;
+    inFlight.current = true;
+    setBusy(true);
+    setError(null);
+    try {
+      await action();
+    } catch (err) {
+      console.error('Error saving:', err);
+      setError(err.message || 'Something went wrong. Please try again.');
+    } finally {
+      inFlight.current = false;
+      setBusy(false);
     }
   };
   
+  return { busy, error, run };
+}
+
+function FormError({ children }) {
+  if (!children) return null;
+  return <div role="alert" style={{ padding: 12, borderRadius: 8, backgroundColor: COLORS.errorLight, color: COLORS.error, fontSize: 14 }}>{children}</div>;
+}
+
+// Today where the viewer is. toISOString() alone gives the UTC date, which is
+// still yesterday during a New Zealand morning.
+function getToday() {
+  const now = new Date();
+  return new Date(now.getTime() - now.getTimezoneOffset() * 60000).toISOString().split('T')[0];
+}
+
+function formatPlace(n) {
+  return `${n}${n === 1 ? 'st' : n === 2 ? 'nd' : n === 3 ? 'rd' : 'th'}`;
+}
+
+// Adds a result, or edits one when given a match.
+function ResultForm({ match, games, players, onSubmit, onDelete, onClose }) {
+  // A new result keeps one id for the life of the form, so a retry can't save it twice.
+  const [matchId] = useState(() => match?.id ?? crypto.randomUUID());
+  const [gameId, setGameId] = useState(match?.game_id ?? '');
+  const [datePlayed, setDatePlayed] = useState(match?.date_played ?? getToday);
+  const [selectedPlayers, setSelectedPlayers] = useState(() => match ? match.match_results.map(r => r.player_id) : []);
+  const [placements, setPlacements] = useState(() => match ? Object.fromEntries(match.match_results.map(r => [r.player_id, r.placement])) : {});
+  const [coopWon, setCoopWon] = useState(match?.games.is_coop ? match.match_results.some(r => r.placement === 1) : null);
+  const [confirmingDelete, setConfirmingDelete] = useState(false);
+  const { busy, error, run } = useSubmit();
+  
+  const selectedGame = games.find(g => g.id === gameId);
+  const isCoop = !!selectedGame?.is_coop;
+  const playerCount = selectedPlayers.length;
+  
+  const handlePlayerToggle = (playerId) => {
+    if (selectedPlayers.includes(playerId)) {
+      // Clear placements the smaller field no longer has.
+      setSelectedPlayers(prev => prev.filter(id => id !== playerId));
+      setPlacements(prev => Object.fromEntries(Object.entries(prev).filter(([id, place]) => id !== playerId && place <= playerCount - 1)));
+    } else if (playerCount < 8) {
+      setSelectedPlayers(prev => [...prev, playerId]);
+    }
+  };
+  
+  let missing = null;
+  if (!gameId) missing = 'Choose a game.';
+  else if (playerCount < 2) missing = 'Choose at least two players.';
+  else if (isCoop && coopWon === null) missing = 'Choose whether you won or lost.';
+  else if (!isCoop && selectedPlayers.some(id => !placements[id])) missing = 'Set a placement for every player.';
+  else if (!isCoop && !selectedPlayers.some(id => placements[id] === 1)) missing = 'Someone needs to be in 1st place.';
+  
   const handleSubmit = (e) => {
     e.preventDefault();
-    if (!gameId || selectedPlayers.length < 2) return;
-    onSubmit({ gameId, datePlayed, results: selectedPlayers.map(playerId => ({ playerId, placement: placements[playerId] })) });
+    if (missing) return;
+    // Co-op games are stored as everyone 1st for a win, everyone 2nd for a loss.
+    const placementOf = id => isCoop ? (coopWon ? 1 : 2) : placements[id];
+    run(() => onSubmit({ id: matchId, gameId, datePlayed, results: selectedPlayers.map(playerId => ({ playerId, placement: placementOf(playerId) })) }));
   };
   
   const inputStyle = { width: '100%', padding: '10px 12px', backgroundColor: COLORS.bg, border: `1px solid ${COLORS.border}`, borderRadius: 8, color: COLORS.text, fontSize: 14 };
+  const pillStyle = selected => ({ padding: '8px 16px', backgroundColor: selected ? COLORS.accent : COLORS.bg, border: `1px solid ${selected ? COLORS.accent : COLORS.border}`, borderRadius: 20, color: selected ? 'white' : COLORS.text, cursor: 'pointer', fontSize: 14, fontWeight: 500 });
+  const labelStyle = { display: 'block', marginBottom: 8, fontWeight: 500, color: COLORS.text };
   
   return (
     <form onSubmit={handleSubmit} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
       <div>
-        <label style={{ display: 'block', marginBottom: 8, fontWeight: 500, color: COLORS.text }}>Game</label>
-        <select value={gameId} onChange={e => setGameId(e.target.value)} style={inputStyle} required>
+        <label htmlFor="result-game" style={labelStyle}>Game</label>
+        <select id="result-game" value={gameId} onChange={e => setGameId(e.target.value)} style={inputStyle} required>
           <option value="">Select a game...</option>
           {games.map(game => <option key={game.id} value={game.id}>{game.name}</option>)}
         </select>
         {selectedGame && <div style={{ marginTop: 8, fontSize: 13, color: COLORS.textMuted }}>{selectedGame.duration_minutes} min · Complexity: {selectedGame.complexity}{selectedGame.is_coop && ' · Co-op'}{selectedGame.is_team && ' · Team'}</div>}
       </div>
       <div>
-        <label style={{ display: 'block', marginBottom: 8, fontWeight: 500, color: COLORS.text }}>Date Played</label>
-        <input type="date" value={datePlayed} onChange={e => setDatePlayed(e.target.value)} style={inputStyle} required />
+        <label htmlFor="result-date" style={labelStyle}>Date Played</label>
+        <input id="result-date" type="date" value={datePlayed} onChange={e => setDatePlayed(e.target.value)} style={inputStyle} required />
       </div>
       <div>
-        <label style={{ display: 'block', marginBottom: 8, fontWeight: 500, color: COLORS.text }}>Players ({selectedPlayers.length}/8)</label>
+        <div style={labelStyle}>Players ({playerCount}/8)</div>
         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-          {players.map(player => (
-            <button key={player.id} type="button" onClick={() => handlePlayerToggle(player.id)}
-              style={{ padding: '8px 16px', backgroundColor: selectedPlayers.includes(player.id) ? COLORS.accent : COLORS.bg, border: `1px solid ${selectedPlayers.includes(player.id) ? COLORS.accent : COLORS.border}`, borderRadius: 20, color: selectedPlayers.includes(player.id) ? 'white' : COLORS.text, cursor: 'pointer', fontSize: 14, fontWeight: 500 }}>
-              {player.name}
-            </button>
-          ))}
+          {players.map(player => {
+            const selected = selectedPlayers.includes(player.id);
+            return <button key={player.id} type="button" aria-pressed={selected} onClick={() => handlePlayerToggle(player.id)} style={pillStyle(selected)}>{player.name}</button>;
+          })}
         </div>
       </div>
-      {selectedPlayers.length > 0 && (
+      {isCoop && (
         <div>
-          <label style={{ display: 'block', marginBottom: 8, fontWeight: 500, color: COLORS.text }}>Placements</label>
+          <div style={labelStyle}>Result</div>
+          <div style={{ display: 'flex', gap: 8 }}>
+            <button type="button" aria-pressed={coopWon === true} onClick={() => setCoopWon(true)} style={pillStyle(coopWon === true)}>We won</button>
+            <button type="button" aria-pressed={coopWon === false} onClick={() => setCoopWon(false)} style={pillStyle(coopWon === false)}>We lost</button>
+          </div>
+        </div>
+      )}
+      {!isCoop && playerCount > 0 && (
+        <div>
+          <div style={labelStyle}>Placements</div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
             {selectedPlayers.map(playerId => {
               const player = players.find(p => p.id === playerId);
               return (
                 <div key={playerId} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-                  <span style={{ width: 80, color: COLORS.text }}>{player.name}</span>
-                  <select value={placements[playerId]} onChange={e => setPlacements(prev => ({ ...prev, [playerId]: parseInt(e.target.value) }))} style={{ ...inputStyle, width: 'auto' }}>
-                    {[...Array(selectedPlayers.length)].map((_, i) => <option key={i + 1} value={i + 1}>{i + 1}{i === 0 ? 'st' : i === 1 ? 'nd' : i === 2 ? 'rd' : 'th'}</option>)}
+                  <label htmlFor={`place-${playerId}`} style={{ width: 80, color: COLORS.text }}>{player?.name}</label>
+                  <select id={`place-${playerId}`} value={placements[playerId] ?? ''} onChange={e => setPlacements(prev => ({ ...prev, [playerId]: Number(e.target.value) }))} style={{ ...inputStyle, width: 'auto' }}>
+                    <option value="" disabled>Place...</option>
+                    {Array.from({ length: playerCount }, (_, i) => <option key={i + 1} value={i + 1}>{formatPlace(i + 1)}</option>)}
                   </select>
                 </div>
               );
             })}
           </div>
+          <div style={{ marginTop: 8, fontSize: 13, color: COLORS.textMuted }}>Tied players can share a placement.</div>
         </div>
       )}
+      <FormError>{error}</FormError>
+      {confirmingDelete ? (
+        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+          <span style={{ marginRight: 'auto', fontSize: 14, color: COLORS.text }}>Delete this result for good?</span>
+          <Button variant="secondary" onClick={() => setConfirmingDelete(false)} disabled={busy}>Keep it</Button>
+          <Button onClick={() => run(() => onDelete(match.id))} disabled={busy} style={{ backgroundColor: COLORS.error }}><Trash2 size={16} /> {busy ? 'Deleting…' : 'Delete'}</Button>
+        </div>
+      ) : (
+        <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end', alignItems: 'center', flexWrap: 'wrap' }}>
+          {missing && <span style={{ fontSize: 13, color: COLORS.textMuted }}>{missing}</span>}
+          {onDelete && <Button variant="ghost" onClick={() => setConfirmingDelete(true)} disabled={busy} style={{ marginRight: 'auto', color: COLORS.error }}><Trash2 size={16} /> Delete</Button>}
+          <Button variant="secondary" onClick={onClose}>Cancel</Button>
+          <Button type="submit" disabled={busy || !!missing}><Check size={16} /> {busy ? 'Saving…' : match ? 'Save Changes' : 'Save Result'}</Button>
+        </div>
+      )}
+    </form>
+  );
+}
+
+function SignInForm({ onSubmit, onClose }) {
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const { busy, error, run } = useSubmit();
+  const inputStyle = { width: '100%', padding: '10px 12px', backgroundColor: COLORS.bg, border: `1px solid ${COLORS.border}`, borderRadius: 8, color: COLORS.text, fontSize: 14 };
+  
+  return (
+    <form onSubmit={e => { e.preventDefault(); run(() => onSubmit(email.trim(), password)); }} style={{ display: 'flex', flexDirection: 'column', gap: 20 }}>
+      <p style={{ color: COLORS.textMuted, fontSize: 14 }}>Anyone can view the league. Sign in to add or change results. You'll stay signed in on this device.</p>
+      <div>
+        <label htmlFor="sign-in-email" style={{ display: 'block', marginBottom: 8, fontWeight: 500, color: COLORS.text }}>Email</label>
+        <input id="sign-in-email" type="email" autoComplete="username" value={email} onChange={e => setEmail(e.target.value)} style={inputStyle} required />
+      </div>
+      <div>
+        <label htmlFor="sign-in-password" style={{ display: 'block', marginBottom: 8, fontWeight: 500, color: COLORS.text }}>Password</label>
+        <input id="sign-in-password" type="password" autoComplete="current-password" value={password} onChange={e => setPassword(e.target.value)} style={inputStyle} required />
+      </div>
+      <FormError>{error}</FormError>
       <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button type="submit" disabled={!gameId || selectedPlayers.length < 2}><Check size={16} /> Save Result</Button>
+        <Button type="submit" disabled={busy}>{busy ? 'Signing in…' : 'Sign in'}</Button>
       </div>
     </form>
   );
+}
+
+// Who is signed in, and whether they may change data (null while checking).
+// This only decides which buttons to show: the database enforces the rule itself.
+function useScorekeeper() {
+  const [user, setUser] = useState(null);
+  const [canEdit, setCanEdit] = useState(null);
+  
+  useEffect(() => {
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => setUser(session?.user ?? null));
+    return () => data.subscription.unsubscribe();
+  }, []);
+  
+  const userId = user?.id;
+  useEffect(() => {
+    setCanEdit(null);
+    if (!userId) return;
+    let current = true;
+    isScorekeeper(userId)
+      .catch(err => { console.error('Error checking scorekeeper access:', err); return false; })
+      .then(allowed => { if (current) setCanEdit(allowed); });
+    return () => { current = false; };
+  }, [userId]);
+  
+  return { user, canEdit };
 }
 
 function AddGameForm({ onSubmit, onClose }) {
@@ -1086,11 +992,12 @@ function AddGameForm({ onSubmit, onClose }) {
   const [complexity, setComplexity] = useState(2.0);
   const [isCoop, setIsCoop] = useState(false);
   const [isTeam, setIsTeam] = useState(false);
+  const { busy, error, run } = useSubmit();
   
   const handleSubmit = (e) => {
     e.preventDefault();
     if (!name.trim()) return;
-    onSubmit({ name: name.trim(), duration_minutes: duration, complexity, is_coop: isCoop, is_team: isTeam });
+    run(() => onSubmit({ name: name.trim(), duration_minutes: duration, complexity, is_coop: isCoop, is_team: isTeam }));
   };
   
   const inputStyle = { width: '100%', padding: '10px 12px', backgroundColor: COLORS.bg, border: `1px solid ${COLORS.border}`, borderRadius: 8, color: COLORS.text, fontSize: 14 };
@@ -1129,9 +1036,10 @@ function AddGameForm({ onSubmit, onClose }) {
         </div>
       </div>
       
+      <FormError>{error}</FormError>
       <div style={{ display: 'flex', gap: 12, justifyContent: 'flex-end' }}>
         <Button variant="secondary" onClick={onClose}>Cancel</Button>
-        <Button type="submit" disabled={!name.trim()}><Check size={16} /> Add Game</Button>
+        <Button type="submit" disabled={busy || !name.trim()}><Check size={16} /> {busy ? 'Adding…' : 'Add Game'}</Button>
       </div>
     </form>
   );
@@ -1146,6 +1054,9 @@ export default function App() {
   const [selectedYear, setSelectedYear] = useState(null);
   const [showAddResult, setShowAddResult] = useState(false);
   const [showAddGame, setShowAddGame] = useState(false);
+  const [editingMatch, setEditingMatch] = useState(null);
+  const [showSignIn, setShowSignIn] = useState(false);
+  const { user, canEdit } = useScorekeeper();
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState(null);
 
@@ -1155,38 +1066,10 @@ export default function App() {
       try {
         setLoading(true);
         
-        // Fetch players
-        const { data: playersData, error: playersError } = await supabase
-          .from('players')
-          .select('*')
-          .order('name');
-        if (playersError) throw playersError;
-        
-        // Fetch games
-        const { data: gamesData, error: gamesError } = await supabase
-          .from('games')
-          .select('*')
-          .order('name');
-        if (gamesError) throw gamesError;
-        
-        // Fetch matches with related data
-        const { data: matchesData, error: matchesError } = await supabase
-          .from('matches')
-          .select(`
-            *,
-            games (*),
-            match_results (
-              *,
-              players (*)
-            )
-          `)
-          .order('date_played', { ascending: false })
-          .order('match_number', { ascending: false });
-        if (matchesError) throw matchesError;
-        
-        setPlayers(playersData || []);
-        setGames(gamesData || []);
-        setMatches(matchesData || []);
+        const [playersData, gamesData, matchesData] = await Promise.all([fetchPlayers(), fetchGames(), fetchMatches()]);
+        setPlayers(playersData);
+        setGames(gamesData);
+        setMatches(matchesData);
       } catch (err) {
         console.error('Error fetching data:', err);
         setError(err.message);
@@ -1198,77 +1081,25 @@ export default function App() {
     fetchData();
   }, []);
   
-  const handleAddResult = async (data) => {
-    try {
-      // Insert match
-      const { data: newMatch, error: matchError } = await supabase
-        .from('matches')
-        .insert({
-          game_id: data.gameId,
-          date_played: data.datePlayed
-        })
-        .select()
-        .single();
-      
-      if (matchError) throw matchError;
-      
-      // Insert match results
-      const matchResults = data.results.map(r => ({
-        match_id: newMatch.id,
-        player_id: r.playerId,
-        placement: r.placement
-      }));
-      
-      const { error: resultsError } = await supabase
-        .from('match_results')
-        .insert(matchResults);
-      
-      if (resultsError) throw resultsError;
-      
-      // Refetch matches to get the complete data with joins
-      const { data: updatedMatches } = await supabase
-        .from('matches')
-        .select(`
-          *,
-          games (*),
-          match_results (
-            *,
-            players (*)
-          )
-        `)
-        .order('date_played', { ascending: false })
-        .order('match_number', { ascending: false });
-      
-      setMatches(updatedMatches || []);
-      setShowAddResult(false);
-    } catch (err) {
-      console.error('Error adding result:', err);
-      alert('Failed to add result: ' + err.message);
-    }
+  // These throw on failure; the form that called them shows the message.
+  const closeResultForm = () => { setShowAddResult(false); setEditingMatch(null); };
+  
+  const handleSaveResult = async (data) => {
+    await saveMatch(data);
+    setMatches(await fetchMatches());
+    closeResultForm();
+  };
+  
+  const handleDeleteResult = async (id) => {
+    await deleteMatch(id);
+    setMatches(prev => prev.filter(m => m.id !== id));
+    closeResultForm();
   };
   
   const handleAddGame = async (data) => {
-    try {
-      const { data: newGame, error } = await supabase
-        .from('games')
-        .insert({
-          name: data.name,
-          duration_minutes: data.duration_minutes,
-          complexity: data.complexity,
-          is_coop: data.is_coop,
-          is_team: data.is_team
-        })
-        .select()
-        .single();
-      
-      if (error) throw error;
-      
-      setGames(prev => [...prev, newGame].sort((a, b) => a.name.localeCompare(b.name)));
-      setShowAddGame(false);
-    } catch (err) {
-      console.error('Error adding game:', err);
-      alert('Failed to add game: ' + err.message);
-    }
+    const newGame = await createGame(data);
+    setGames(prev => [...prev, newGame].sort((a, b) => a.name.localeCompare(b.name)));
+    setShowAddGame(false);
   };
   
   // Loading state
@@ -1324,13 +1155,21 @@ export default function App() {
           </nav>
           
           <div style={{ display: 'flex', gap: 8 }}>
-            <Button variant="secondary" onClick={() => setShowAddGame(true)}><Plus size={16} /> Add Game</Button>
-            <Button onClick={() => setShowAddResult(true)}><Plus size={16} /> Add Result</Button>
+            {canEdit && <Button variant="secondary" onClick={() => setShowAddGame(true)}><Plus size={16} /> Add Game</Button>}
+            {canEdit && <Button onClick={() => setShowAddResult(true)}><Plus size={16} /> Add Result</Button>}
+            {user
+              ? <Button variant="ghost" onClick={() => signOut().catch(err => console.error('Error signing out:', err))}><LogOut size={16} /> Sign out</Button>
+              : <Button variant="secondary" onClick={() => setShowSignIn(true)}><LogIn size={16} /> Sign in</Button>}
           </div>
         </div>
       </header>
       
       <main style={{ maxWidth: 1200, margin: '0 auto', padding: 24 }}>
+        {user && canEdit === false && (
+          <div role="status" style={{ marginBottom: 24, padding: 14, borderRadius: 10, backgroundColor: COLORS.warningLight, color: COLORS.warning, fontSize: 14 }}>
+            You're signed in as {user.email}, but this account isn't on the league's scorekeeper list, so it can't add or change results.
+          </div>
+        )}
         {view === 'home' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(360px, 1fr))', gap: 24 }}>
             <div style={{ display: 'flex', flexDirection: 'column', gap: 24 }}>
@@ -1344,7 +1183,7 @@ export default function App() {
           </div>
         )}
         
-        {view === 'history' && <HistoryPage matches={matches} games={games} players={players} />}
+        {view === 'history' && <HistoryPage matches={matches} games={games} players={players} onEdit={canEdit ? setEditingMatch : null} />}
         
         {view === 'players' && (
           <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(280px, 1fr))', gap: 16 }}>
@@ -1368,8 +1207,16 @@ export default function App() {
         {view === 'audit' && <AuditPage players={players} matches={matches} />}
       </main>
       
-      <Modal isOpen={showAddResult} onClose={() => setShowAddResult(false)} title="Add Game Result">
-        <AddResultForm games={games} players={players} onSubmit={handleAddResult} onClose={() => setShowAddResult(false)} />
+      <Modal isOpen={showAddResult} onClose={closeResultForm} title="Add Game Result">
+        <ResultForm games={games} players={players} onSubmit={handleSaveResult} onClose={closeResultForm} />
+      </Modal>
+      
+      <Modal isOpen={!!editingMatch} onClose={closeResultForm} title="Edit Game Result">
+        <ResultForm match={editingMatch} games={games} players={players} onSubmit={handleSaveResult} onDelete={handleDeleteResult} onClose={closeResultForm} />
+      </Modal>
+      
+      <Modal isOpen={showSignIn} onClose={() => setShowSignIn(false)} title="Sign In">
+        <SignInForm onSubmit={async (email, password) => { await signIn(email, password); setShowSignIn(false); }} onClose={() => setShowSignIn(false)} />
       </Modal>
       
       <Modal isOpen={showAddGame} onClose={() => setShowAddGame(false)} title="Add New Game">

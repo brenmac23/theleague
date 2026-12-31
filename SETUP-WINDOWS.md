@@ -145,11 +145,13 @@ gh auth login
 4. Copy the entire contents and paste into the SQL Editor
 5. Click **Run** (or press Ctrl+Enter)
 6. You should see "Success. No rows returned" - this is correct!
+7. Do the same for each file in `supabase/migrations`, in order
+8. Add yourself as a scorekeeper so you can sign in and add results: follow "Who Can Change Data" in `README.md`
 
 ### 3.3 Verify Tables Were Created
 
 1. Go to **Table Editor** (left sidebar)
-2. You should see tables: `players`, `games`, `matches`, `match_results`, `badges`
+2. You should see tables: `players`, `games`, `matches`, `match_results`, `badges`, `scorekeepers`
 3. Click on `players` - you should see Aaron, Bren, Darryn, Laura, Tessa already added
 
 ### 3.4 Get Your API Credentials

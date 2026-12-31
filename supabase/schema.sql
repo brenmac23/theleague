@@ -139,7 +139,7 @@ LEFT JOIN matches m ON g.id = m.game_id
 GROUP BY g.id, g.name, g.image_url, g.duration_minutes, g.complexity, g.is_coop, g.is_team;
 
 -- ============================================
--- ROW LEVEL SECURITY (Optional - for public access)
+-- ROW LEVEL SECURITY (anyone can read)
 -- ============================================
 
 -- Enable RLS on all tables
@@ -156,17 +156,8 @@ CREATE POLICY "Allow public read access on matches" ON matches FOR SELECT USING 
 CREATE POLICY "Allow public read access on match_results" ON match_results FOR SELECT USING (true);
 CREATE POLICY "Allow public read access on badges" ON badges FOR SELECT USING (true);
 
--- Allow public insert/update (since no auth required)
-CREATE POLICY "Allow public insert on players" ON players FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public insert on games" ON games FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public insert on matches" ON matches FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public insert on match_results" ON match_results FOR INSERT WITH CHECK (true);
-CREATE POLICY "Allow public insert on badges" ON badges FOR INSERT WITH CHECK (true);
-
-CREATE POLICY "Allow public update on players" ON players FOR UPDATE USING (true);
-CREATE POLICY "Allow public update on games" ON games FOR UPDATE USING (true);
-CREATE POLICY "Allow public update on matches" ON matches FOR UPDATE USING (true);
-CREATE POLICY "Allow public update on match_results" ON match_results FOR UPDATE USING (true);
+-- Nobody can change data yet. The files in supabase/migrations add that for
+-- signed-in scorekeepers: run them in order after this one.
 
 -- ============================================
 -- INITIAL DATA - Your 5 Players
