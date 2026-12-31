@@ -27,7 +27,7 @@ function generateMatchSummary(match) {
   return `${winnerList} wins ${games.name} against ${otherList}.`;
 }
 
-// Colour tokens. The values, light and dark, live in styles.css.
+// Colour tokens. The values live in styles.css.
 const COLORS = {
   gold: 'var(--gold)',
   silver: 'var(--silver)',

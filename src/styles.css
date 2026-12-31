@@ -2,11 +2,11 @@
    The League: design system
    Based on Apple's Human Interface Guidelines: system type and colours,
    grouped lists for content, and glass only on the floating controls.
-   Every colour is a token here, with a light and a dark value.
+   Every colour is a token here.
    ============================================ */
 
 :root {
-  color-scheme: light dark;
+  color-scheme: only light; /* also stops browsers darkening the page themselves */
 
   /* Surfaces */
   --bg: #F2F2F7;
@@ -54,69 +54,17 @@
   --glass: rgba(255, 255, 255, 0.72);
   --glass-edge: rgba(255, 255, 255, 0.7);
   --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.12), 0 0 0 0.5px rgba(0, 0, 0, 0.08);
-  --bar-fade: linear-gradient(var(--bg) 35%, transparent);
+  --bar-fade: linear-gradient(var(--bg) 75%, transparent);
 
   --radius: 20px;
   --radius-control: 12px;
   --gutter: 16px;
 }
 
-@media (prefers-color-scheme: dark) {
-  :root {
-    --bg: #000000;
-    --card: #1C1C1E;
-    --sheet: #1C1C1E;
-    --hover: rgba(120, 120, 128, 0.16);
-    --fill: rgba(120, 120, 128, 0.28);
-    --selected: #636366;
-    --separator: rgba(84, 84, 88, 0.65);
-    --scrim: rgba(0, 0, 0, 0.6);
-
-    --text: #FFFFFF;
-    --text-secondary: #A1A1A8;
-
-    --accent: #4DA3FF;
-    --accent-fill: #0A6FDB;
-    --accent-soft: rgba(10, 132, 255, 0.24);
-    --green: #30D158;
-    --green-soft: rgba(48, 209, 88, 0.2);
-    --orange: #FF9F0A;
-    --orange-soft: rgba(255, 159, 10, 0.2);
-    --red: #FF6961;
-    --red-soft: rgba(255, 69, 58, 0.2);
-    --gold: #FFD60A;
-    --gold-soft: rgba(255, 214, 10, 0.2);
-    --silver: #D1D1D6;
-    --silver-soft: rgba(174, 174, 178, 0.24);
-    --bronze: #E5A06A;
-    --bronze-soft: rgba(205, 127, 50, 0.28);
-
-    --series-1: #338CED;
-    --series-2: #E76624;
-    --series-3: #00A888;
-    --series-4: #D28E05;
-    --series-5: #E24D8B;
-    --series-6: #0AAC23;
-    --series-7: #9887EF;
-    --series-8: #EB6263;
-
-    --glass: rgba(44, 44, 46, 0.72);
-    --glass-edge: rgba(255, 255, 255, 0.1);
-    --glass-shadow: 0 8px 28px rgba(0, 0, 0, 0.5), 0 0 0 0.5px rgba(255, 255, 255, 0.12);
-  }
-}
-
 @media (prefers-contrast: more) {
   :root {
     --text-secondary: #3C3C43;
     --separator: rgba(60, 60, 67, 0.5);
-  }
-}
-
-@media (prefers-contrast: more) and (prefers-color-scheme: dark) {
-  :root {
-    --text-secondary: #D1D1D6;
-    --separator: rgba(174, 174, 178, 0.6);
   }
 }
 
@@ -383,9 +331,6 @@ select.input option { background-color: var(--card); color: var(--text); }
 .sheet-head h2 { font-size: 20px; font-weight: 700; }
 .sheet-body { padding: 8px 20px 24px; }
 
-/* Cards inside a sheet need a step of contrast in dark mode */
-@media (prefers-color-scheme: dark) { .sheet { --card: #2C2C2E; } }
-
 @media (prefers-reduced-motion: no-preference) {
   .sheet[open] { animation: sheet-in 0.32s cubic-bezier(0.2, 0.9, 0.3, 1); }
   .sheet[open]::backdrop { animation: fade-in 0.2s ease-out; }
@@ -442,20 +387,16 @@ select.input option { background-color: var(--card); color: var(--text); }
 .spinner { animation: spin 1s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
-/* ---------- Tablet and phone: tabs float at the bottom ---------- */
+/* ---------- Tablet and phone: tabs get their own row in the bar ----------
+   They stay in normal flow, next to the title, rather than fixed to the bottom of
+   the screen, where they were reported missing on an Android phone. */
 
 @media (max-width: 900px) {
   .bar-inner { grid-template-columns: 1fr auto; }
-  .tabs {
-    position: fixed;
-    left: 50%;
-    bottom: calc(12px + env(safe-area-inset-bottom));
-    transform: translateX(-50%);
-    width: min(440px, calc(100vw - 32px));
-  }
-  .tab { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 52px; padding: 0 4px; font-size: 11px; }
-  .tab svg { width: 22px; height: 22px; }
-  main { padding-bottom: calc(110px + env(safe-area-inset-bottom)); }
+  .bar-inner { gap: 10px 16px; }
+  .tabs { grid-column: 1 / -1; grid-row: 2; }
+  .tab { flex: 1; flex-direction: column; justify-content: center; gap: 2px; min-height: 48px; padding: 0 2px; font-size: 12px; }
+  .tab svg { width: 20px; height: 20px; }
 }
 
 @media (max-width: 760px) {
