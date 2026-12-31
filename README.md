@@ -185,7 +185,7 @@ await supabase.from('badges').insert({
 
 ### Changing the Color Scheme
 
-Colours are CSS variables at the top of `src/styles.css`, with a light and a dark value for each:
+Colours are CSS variables at the top of `src/styles.css`:
 
 ```css
 --accent: #0066CC;       /* links and selected tabs */
