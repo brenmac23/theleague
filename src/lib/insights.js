@@ -1,4 +1,4 @@
-// Rivalries, game specialists and the yearly recap. Ratings come from scoring.js;
+// Rivalries and the yearly recap. Ratings come from scoring.js;
 // everything here only counts who finished ahead of whom.
 //
 // Co-op games are left out of all the winning and losing, because everyone shares
@@ -9,9 +9,6 @@ import { SCORING_CONFIG, calculateYear, getYear } from './scoring.js';
 export const INSIGHT_CONFIG = {
   RIVAL_MIN_MEETINGS: 10,        // Decided meetings before a rivalry earns a label
   RIVAL_EVEN_MARGIN: 0.05,       // Within 5 points of 50% is an even rivalry
-  SPECIALIST_MIN_PLAYS: 3,       // Plays needed to be a game's specialist...
-  SPECIALIST_MIN_WINS: 2,        // ...and wins
-  SPECIALIST_MIN_SHARE: 1 / 3,   // ...and the share of that game's plays they were at
   RECAP_FEATURE_MIN_MATCHES: 10  // Matches before a year is featured on Home
 };
 
@@ -68,31 +65,6 @@ export function getRivalries(playerId, players, matches) {
   allBest(uneven.filter(r => r.share < 0.5), r => -r.share).forEach(r => { r.label = 'nemesis'; });
   allBest(uneven.filter(r => r.share > 0.5), r => r.share).forEach(r => { r.label = 'favourite'; });
   return rivals;
-}
-
-/**
- * The best player at each competitive game: highest win rate among those who have
- * played it enough, then most wins. Players level on both share it.
- */
-export function getSpecialists(players, matches) {
-  const c = INSIGHT_CONFIG;
-  const byGame = new Map();
-  matches.filter(isCompetitive).forEach(match => {
-    if (!byGame.has(match.game_id)) byGame.set(match.game_id, []);
-    byGame.get(match.game_id).push(match);
-  });
-
-  return [...byGame.values()].map(gameMatches => {
-    const minPlays = Math.max(c.SPECIALIST_MIN_PLAYS, gameMatches.length * c.SPECIALIST_MIN_SHARE);
-    const contenders = players.map(player => {
-      const results = gameMatches.map(m => resultOf(m, player.id)).filter(Boolean);
-      const wins = results.filter(r => r.placement === 1).length;
-      return { player, plays: results.length, wins, winRate: wins / results.length };
-    }).filter(p => p.plays >= minPlays && p.wins >= c.SPECIALIST_MIN_WINS);
-    return { game: gameMatches[0].games, holders: allBest(allBest(contenders, p => p.winRate), p => p.wins) };
-  })
-    .filter(s => s.holders.length > 0)
-    .sort((a, b) => b.holders[0].wins - a.holders[0].wins || a.game.name.localeCompare(b.game.name));
 }
 
 /** The longest run of wins among each player's own competitive games. */
@@ -172,7 +144,6 @@ export function getYearRecap(players, matches, year) {
     bestStreaks: getBestStreaks(players, yearMatches),
     mostImproved: allBest(changes.filter(c => c.change > 0), c => c.change),
     closestRivalries: allBest(allBest(pairs, p => -gap(p)), p => p.decided),
-    biggestMismatches: allBest(allBest(pairs.filter(p => gap(p) > 0), gap), p => p.decided),
-    specialists: getSpecialists(players, yearMatches)
+    biggestMismatches: allBest(allBest(pairs.filter(p => gap(p) > 0), gap), p => p.decided)
   };
 }

@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { getFeaturedYear, getHeadToHead, getRivalries, getSpecialists, getYearRecap, getYears } from './insights.js';
+import { getFeaturedYear, getHeadToHead, getRivalries, getYearRecap, getYears } from './insights.js';
 
 const players = [{ id: 'a', name: 'Aaron' }, { id: 'b', name: 'Bren' }, { id: 't', name: 'Tessa' }];
 const newGame = (id, extra = {}) => ({ id, name: id, duration_minutes: 45, complexity: '2.00', is_coop: false, is_team: false, ...extra });
@@ -49,23 +49,6 @@ test('a near-level rivalry is even, not a nemesis', () => {
 test('players who only ever tied have no share', () => {
   const [rivalry] = getRivalries('a', players, [match({ a: 1, b: 1 })]);
   assert.equal(rivalry.share, null);
-});
-
-test('a specialist has the best win rate among regular players of the game', () => {
-  const matches = [
-    ...times(4, { a: 1, b: 2 }),
-    ...times(3, { a: 2, b: 1 }),
-    ...times(2, { b: 2, t: 1 }) // Tessa won both, but two plays isn't enough
-  ];
-  const [{ holders }] = getSpecialists(players, matches);
-  assert.deepEqual(holders.map(h => [h.player.name, h.wins, h.plays]), [['Aaron', 4, 7]]);
-});
-
-test('level specialists share the game, and co-op games have none', () => {
-  const matches = [...times(2, { a: 1, b: 2 }), ...times(2, { a: 2, b: 1 }), ...times(5, { a: 1, b: 1 }, { game: mysterium })];
-  const specialists = getSpecialists(players, matches);
-  assert.equal(specialists.length, 1);
-  assert.deepEqual(names(specialists[0].holders), ['Aaron', 'Bren']);
 });
 
 test('yearly recap counts only that year', () => {

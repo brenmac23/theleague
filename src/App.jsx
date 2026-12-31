@@ -2,7 +2,7 @@ import React, { useState, useMemo, useEffect, useRef } from 'react';
 import { Trophy, Users, Gamepad2, Plus, ChevronLeft, ChevronRight, History, CalendarDays, X, Search, Loader2, Calculator, AlertTriangle, Pencil, Trash2, LogOut } from 'lucide-react';
 import { LineChart, Line, XAxis, YAxis, CartesianGrid, Tooltip, ResponsiveContainer } from 'recharts';
 import { SCORING_CONFIG, calculateRankings, calculateYear, getGameMultipliers, getRecencyMultiplier, getBasePoints, getYear } from './lib/scoring';
-import { INSIGHT_CONFIG, getRivalries, getSpecialists, getYears, getFeaturedYear, getYearRecap } from './lib/insights';
+import { getRivalries, getYears, getFeaturedYear, getYearRecap } from './lib/insights';
 import { supabase, fetchPlayers, fetchGames, fetchMatches, createGame, saveMatch, deleteMatch, signIn, signOut, isScorekeeper } from './lib/supabase';
 
 function generateMatchSummary(match) {
@@ -295,33 +295,6 @@ function Rivalries({ player, players, matches }) {
   );
 }
 
-function PlayerSpecialties({ player, players, matches }) {
-  const specialties = useMemo(
-    () => getSpecialists(players, matches).flatMap(({ game, holders }) => {
-      const mine = holders.find(h => h.player.id === player.id);
-      return mine ? [{ game, ...mine, sharedWith: holders.filter(h => h !== mine).map(h => h.player.name) }] : [];
-    }),
-    [player.id, players, matches]
-  );
-  if (specialties.length === 0) return null;
-  
-  return (
-    <Section small title="Specialist In" note={`Games where ${player.name} has the league's best win rate, with at least ${INSIGHT_CONFIG.SPECIALIST_MIN_PLAYS} plays.`}>
-      <Card>
-        {specialties.map(({ game, plays, wins, sharedWith }) => (
-          <Row key={game.id}>
-            <div className="row-main">
-              <div className="row-title">{game.name}</div>
-              {sharedWith.length > 0 && <div className="row-sub">Shared with {joinNames(sharedWith)}</div>}
-            </div>
-            <span className="num" style={{ fontWeight: 600 }}>Won {wins} of {plays}</span>
-          </Row>
-        ))}
-      </Card>
-    </Section>
-  );
-}
-
 function PlayerProfile({ player, players, matches }) {
   const playerMatches = matches.filter(m => m.match_results.some(r => r.player_id === player.id));
   
@@ -411,7 +384,6 @@ function PlayerProfile({ player, players, matches }) {
       </Card>
       
       <Rivalries player={player} players={players} matches={matches} />
-      <PlayerSpecialties player={player} players={players} matches={matches} />
       
       {stats.bestGames.length > 0 && (
         <Section small title="Best Games">
@@ -606,7 +578,7 @@ function YearInReviewPage({ players, matches, year, onYearChange, onPlayerClick,
   const years = useMemo(() => getYears(matches), [matches]);
   const recap = useMemo(() => getYearRecap(players, matches, year), [players, matches, year]);
   const isOver = year < new Date().getFullYear();
-  const { champion, runnerUp, matchCount, previousMatchCount, newGames, specialists } = recap;
+  const { champion, runnerUp, matchCount, previousMatchCount, newGames } = recap;
   const playedOnce = newGames.filter(g => g.count === 1).map(g => g.game.name);
   
   // Deleting a year's last result while it's open leaves nothing to review
@@ -678,22 +650,6 @@ function YearInReviewPage({ players, matches, year, onYearChange, onPlayerClick,
       </Section>
       
       <YearStandings rankings={recap.rankings} isOver={isOver} onPlayerClick={onPlayerClick} />
-      
-      {specialists.length > 0 && (
-        <Section title="Game Specialists" note={`The best win rate at each game in ${year}, with at least ${INSIGHT_CONFIG.SPECIALIST_MIN_PLAYS} plays.`}>
-          <Card>
-            {specialists.map(({ game, holders }) => (
-              <Row key={game.id}>
-                <div className="row-main">
-                  <div className="row-title">{game.name}</div>
-                  <div className="row-sub">{joinNames(holders.map(h => h.player.name))}</div>
-                </div>
-                <span className="num" style={{ fontWeight: 600 }}>Won {holders[0].wins} of {holders[0].plays}{holders.length > 1 && ' each'}</span>
-              </Row>
-            ))}
-          </Card>
-        </Section>
-      )}
       
       {newGames.length > 0 && (
         <Section title="New to the Table" note={`${plural(newGames.length, 'game')} the league hadn't recorded before ${year}.`}>
@@ -835,9 +791,8 @@ function HistoryPage({ matches, games, players, onEdit }) {
   );
 }
 
-function GamesPage({ games, players, matches, onAdd }) {
+function GamesPage({ games, matches, onAdd }) {
   const gameStats = useMemo(() => {
-    const specialists = new Map(getSpecialists(players, matches).map(s => [s.game.id, s.holders]));
     return games.map(game => {
       const gameMatches = matches.filter(m => m.game_id === game.id);
       const playerWins = {};
@@ -854,9 +809,9 @@ function GamesPage({ games, players, matches, onAdd }) {
       // Calculate game weight (impact on scores)
       const gameWeight = getGameMultipliers(game).weight;
       
-      return { ...game, timesPlayed: gameMatches.length, lastPlayed: gameMatches[0]?.date_played, topPlayers: sortedWinners, gameWeight, specialists: specialists.get(game.id) || [] };
+      return { ...game, timesPlayed: gameMatches.length, lastPlayed: gameMatches[0]?.date_played, topPlayers: sortedWinners, gameWeight };
     }).sort((a, b) => b.timesPlayed - a.timesPlayed);
-  }, [games, players, matches]);
+  }, [games, matches]);
   
   return (
     <div className="page">
@@ -879,11 +834,6 @@ function GamesPage({ games, players, matches, onAdd }) {
                 <span>Complexity {game.complexity}</span>
                 <span>Rating weight {game.gameWeight.toFixed(2)}×</span>
               </div>
-              {game.specialists.length > 0 && (
-                <div className="row-sub">
-                  {game.specialists.length > 1 ? 'Specialists' : 'Specialist'}: <strong className="specialist">{joinNames(game.specialists.map(s => s.player.name))}</strong> ({Math.round(game.specialists[0].winRate * 100)}% wins)
-                </div>
-              )}
               {game.topPlayers.length > 0 && (
                 <div className="row-sub">
                   Top: {game.topPlayers.map(([name, wins]) => `${name} (${wins} ${wins === 1 ? 'win' : 'wins'})`).join(', ')}
@@ -1419,7 +1369,7 @@ export default function App() {
           </div>
         )}
         
-        {view === 'games' && <GamesPage games={games} players={players} matches={matches} onAdd={canEdit ? () => setShowAddGame(true) : null} />}
+        {view === 'games' && <GamesPage games={games} matches={matches} onAdd={canEdit ? () => setShowAddGame(true) : null} />}
         
         {view === 'audit' && <AuditPage players={players} matches={matches} />}
       </main>
