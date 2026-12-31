@@ -10,7 +10,7 @@ A beautiful, feature-rich leaderboard for tracking your board game group's perfo
 - **Player Profiles** - Individual stats, game history, best/worst games, and badges
 - **Game Library** - All your board games with play history and per-game rankings
 - **Rating History** - Visual charts showing performance over time
-- **Best Games / Needs Practice** - The games that raise and lower a player's rating most, found by recalculating it without their results at each game
+- **Best Games / Needs Practice** - The games that raise and lower a player's rating most, found by recalculating it without their results at each game (at least 2 plays)
 - **Rivalries** - Each player's head-to-head record against everyone else, on their profile
 - **Annual Champions** - Yearly awards with no recency decay
 - **Year in Review** - Champion, highlights, standings and new games for each year

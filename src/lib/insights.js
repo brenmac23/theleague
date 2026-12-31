@@ -9,6 +9,7 @@ import { SCORING_CONFIG, calculateRankings, calculateYear, getYear } from './sco
 export const INSIGHT_CONFIG = {
   RIVAL_MIN_MEETINGS: 10,        // Decided meetings before a rivalry earns a label
   RIVAL_EVEN_MARGIN: 0.05,       // Within 5 points of 50% is an even rivalry
+  IMPACT_MIN_PLAYS: 2,           // Plays needed before a game is listed
   IMPACT_GAMES_SHOWN: 3,         // Games listed as helping, and as hurting, a rating
   IMPACT_MIN: 0.05,              // Smaller rating changes would show as 0.0
   RECAP_FEATURE_MIN_MATCHES: 10  // Matches before a year is featured on Home
@@ -88,7 +89,8 @@ function getBestStreaks(players, matches) {
 /**
  * How much each game moves a player's rating: their rating now, minus what it would
  * be if their results at that game had never counted. Positive means the game lifts
- * them. Biggest lift first. Everyone else keeps their own results.
+ * them. Biggest lift first. Everyone else keeps their own results. Games played
+ * fewer than IMPACT_MIN_PLAYS times aren't listed, but still count in the rating.
  *
  * Co-op games are included, because they count towards the rating. A player's only
  * game is left out, because without it they would have no rating to compare.
@@ -111,6 +113,7 @@ export function getGameImpacts(playerId, players, matches, referenceDate = new D
   });
 
   return [...byGame].flatMap(([gameId, record]) => {
+    if (record.plays < INSIGHT_CONFIG.IMPACT_MIN_PLAYS) return [];
     const without = ratingOf((match, id) => id !== playerId || match.game_id !== gameId);
     return without === null ? [] : [{ ...record, impact: rating - without }];
   }).sort((a, b) => b.impact - a.impact);
