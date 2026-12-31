@@ -574,8 +574,11 @@ function HistoryPage({ matches, games, players, onEdit }) {
             
             return (
               <div key={match.id} style={{ display: 'grid', gridTemplateColumns: '100px 1fr 2fr 120px', padding: '14px 20px', borderBottom: idx < filteredMatches.length - 1 ? `1px solid ${COLORS.border}` : 'none', alignItems: 'center' }}>
-                <span style={{ fontSize: 13, color: COLORS.textMuted }}>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 2, fontSize: 13, color: COLORS.textMuted }}>
                   {new Date(match.date_played).toLocaleDateString('en-NZ', { day: 'numeric', month: 'short', year: '2-digit' })}
+                  {onEdit && (
+                    <button type="button" onClick={() => onEdit(match)} aria-label={`Edit ${match.games.name} result`} title="Edit result" style={{ background: 'none', border: 'none', color: COLORS.accent, cursor: 'pointer', padding: 6, display: 'flex' }}><Pencil size={16} /></button>
+                  )}
                 </span>
                 <div>
                   <span style={{ fontWeight: 500, color: COLORS.text }}>{match.games.name}</span>
@@ -592,12 +595,7 @@ function HistoryPage({ matches, games, players, onEdit }) {
                     </span>
                   ))}
                 </div>
-                <span style={{ display: 'flex', justifyContent: 'flex-end', alignItems: 'center', gap: 8, fontSize: 13, color: COLORS.textMuted }}>
-                  {match.match_results.length} players
-                  {onEdit && (
-                    <button type="button" onClick={() => onEdit(match)} aria-label={`Edit ${match.games.name} result`} title="Edit result" style={{ background: 'none', border: 'none', color: COLORS.accent, cursor: 'pointer', padding: 6, display: 'flex' }}><Pencil size={16} /></button>
-                  )}
-                </span>
+                <span style={{ textAlign: 'right', fontSize: 13, color: COLORS.textMuted }}>{match.match_results.length} players</span>
               </div>
             );
           })}
