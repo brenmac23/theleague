@@ -248,6 +248,7 @@ button.row:focus-visible { outline-offset: -4px; border-radius: var(--radius); }
 
 .tag { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 13px; font-weight: 500; white-space: nowrap; }
 .tag-green { background: var(--green-soft); color: var(--green); }
+.tag-red { background: var(--red-soft); color: var(--red); }
 .tag-orange { background: var(--orange-soft); color: var(--orange); }
 
 .year { width: 48px; font-weight: 700; color: var(--gold); font-variant-numeric: tabular-nums; }
@@ -346,6 +347,18 @@ select.input option { background-color: var(--card); color: var(--text); }
 .stats { display: grid; grid-template-columns: repeat(3, 1fr); padding: 14px 0; text-align: center; }
 .stats > div + div { border-left: 1px solid var(--separator); }
 .stat-value { font-size: 28px; font-weight: 600; line-height: 1.2; font-variant-numeric: tabular-nums; }
+
+/* ---------- Year in review ---------- */
+
+.recap-head { display: flex; flex-direction: column; align-items: flex-start; gap: 12px; margin-bottom: -8px; }
+.btn.btn-back { margin-left: -6px; padding: 0 8px 0 0; gap: 2px; }
+.recap-icon { width: 44px; height: 44px; border-radius: var(--radius-control); display: grid; place-items: center; flex-shrink: 0; background: var(--accent-soft); color: var(--accent); }
+.recap-champion { display: flex; align-items: center; gap: 20px; }
+.recap-champion h3 { font-size: 28px; font-weight: 700; line-height: 1.2; }
+.recap-label { font-size: 15px; font-weight: 600; color: var(--gold); }
+.recap-note { padding: 8px var(--gutter) 0; }
+.stats-4 { grid-template-columns: repeat(4, 1fr); }
+.specialist { color: var(--text); font-weight: 600; }
 
 /* ---------- Tables ---------- */
 
